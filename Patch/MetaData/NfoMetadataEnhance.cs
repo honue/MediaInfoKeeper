@@ -10,6 +10,7 @@ using System.Xml;
 using HarmonyLib;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Logging;
 
 namespace MediaInfoKeeper.Patch {
@@ -112,9 +113,9 @@ namespace MediaInfoKeeper.Patch {
                         new MethodSignatureProfile {
                             Name = $"base-nfo-parser-{itemType.Name}-getpersonfromxmlnode",
                             MethodName = "GetPersonFromXmlNode",
-                            BindingFlags = BindingFlags.Instance | BindingFlags.NonPublic,
+                            BindingFlags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
                             IsStatic = false,
-                            ParameterTypes = new[] { typeof(XmlReader) },
+                            ParameterTypes = new[] { typeof(XmlReader), typeof(PersonType?) },
                             ReturnType = typeof(Task<PersonInfo>)
                         },
                         logger,
