@@ -186,17 +186,8 @@ namespace MediaInfoKeeper.Patch {
                     }
                 }
 
-            if (enhanceOptions.EnableDetailedNetworkRequestLogging && !string.IsNullOrWhiteSpace(finalUrl)) {
-                var decodedUrl = finalUrl;
-                try {
-                    decodedUrl = Uri.UnescapeDataString(finalUrl);
-                }
-                catch {
-                    // ignored
-                }
-
-                logger?.Info("{0} {1}", string.IsNullOrWhiteSpace(httpMethod) ? "UNKNOWN" : httpMethod, decodedUrl);
-            }
+            if (enhanceOptions.EnableDetailedNetworkRequestLogging && !string.IsNullOrWhiteSpace(finalUrl))
+                logger?.Info("{0} {1}", string.IsNullOrWhiteSpace(httpMethod) ? "UNKNOWN" : httpMethod, finalUrl);
         }
 
         private static void ApplyAutomaticDecompression(HttpMessageHandler handler, bool enableGzip) {
