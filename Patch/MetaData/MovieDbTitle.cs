@@ -44,6 +44,7 @@ namespace MediaInfoKeeper.Patch {
         private static Assembly movieDbAssembly;
         private static Version movieDbAssemblyVersion;
 
+        private static MethodInfo movieGetMetadata;
         private static MethodInfo genericMovieDbInfoProcessMainInfoMovie;
         private static MethodInfo genericMovieDbInfoIsCompleteMovie;
         private static MethodInfo getTitleMovieData;
@@ -126,6 +127,10 @@ namespace MediaInfoKeeper.Patch {
                     new HarmonyMethod(typeof(MovieDbTitle), nameof(IsCompletePrefix)),
                     new HarmonyMethod(typeof(MovieDbTitle), nameof(IsCompletePostfix)));
 
+                if (genericMovieDbInfoProcessMainInfoMovie != null && genericMovieDbInfoIsCompleteMovie != null)
+                    patchCount += PatchMethod(movieGetMetadata,
+                        new HarmonyMethod(typeof(MovieDbTitle), nameof(MovieGetMetadataPrefix)));
+
                 patchCount += PatchMethod(getMovieDbMetadataLanguages,
                     postfix: new HarmonyMethod(typeof(MovieDbTitle), nameof(MetadataLanguagesPostfix)));
                 patchCount += PatchMethod(getImageLanguagesParam,
@@ -170,27 +175,25 @@ namespace MediaInfoKeeper.Patch {
             var tmdbSettingsResult = assembly.GetType("MovieDb.TmdbSettingsResult", false);
             var genericMovieDbInfo = assembly.GetType("MovieDb.GenericMovieDbInfo`1", false);
             var genericMovieDbInfoMovie = genericMovieDbInfo?.MakeGenericType(typeof(Movie));
-            if (genericMovieDbInfo != null)
-                genericMovieDbInfoIsCompleteMovie = FindInstanceMethod(
-                    genericMovieDbInfoMovie,
-                    "IsComplete",
-                    new[] { typeof(Movie) },
-                    typeof(bool));
-
             var movieDbProvider = assembly.GetType("MovieDb.MovieDbProvider", false);
             var completeMovieData = movieDbProvider?.GetNestedType("CompleteMovieData", BindingFlags.NonPublic);
-            var completeMovieDataParams = completeMovieData == null || tmdbSettingsResult == null
-                ? null
-                : new[] {
-                    typeof(MetadataResult<Movie>), tmdbSettingsResult, typeof(string), completeMovieData, typeof(bool)
-                };
-            if (completeMovieDataParams != null)
-                genericMovieDbInfoProcessMainInfoMovie = FindInstanceMethod(
-                    genericMovieDbInfoMovie,
-                    "ProcessMainInfo",
-                    completeMovieDataParams);
-
-            getTitleMovieData = FindInstanceMethod(completeMovieData, "GetTitle", Type.EmptyTypes, typeof(string));
+            if (movieDbProvider == null || genericMovieDbInfoMovie == null || completeMovieData == null ||
+                tmdbSettingsResult == null) {
+                PatchLog.InitFailed(logger, nameof(MovieDbTitle),
+                    "无法重新挂载电影补丁，缺少 MovieDbProvider、GenericMovieDbInfo<Movie>、CompleteMovieData 或 TmdbSettingsResult");
+            }
+            else {
+                movieGetMetadata = FindInstanceMethod(movieDbProvider, "GetMetadata",
+                    new[] { typeof(MovieInfo), typeof(CancellationToken) }, typeof(Task<MetadataResult<Movie>>),
+                    BindingFlags.Instance | BindingFlags.Public);
+                genericMovieDbInfoIsCompleteMovie = FindInstanceMethod(genericMovieDbInfoMovie, "IsComplete",
+                    new[] { typeof(Movie) }, typeof(bool), BindingFlags.Instance | BindingFlags.NonPublic);
+                genericMovieDbInfoProcessMainInfoMovie = FindInstanceMethod(genericMovieDbInfoMovie, "ProcessMainInfo",
+                    new[] {
+                        typeof(MetadataResult<Movie>), tmdbSettingsResult, typeof(string), completeMovieData, typeof(bool)
+                    }, typeof(void), BindingFlags.Instance | BindingFlags.NonPublic);
+                getTitleMovieData = FindInstanceMethod(completeMovieData, "GetTitle", Type.EmptyTypes, typeof(string));
+            }
 
             var movieDbProviderBase = assembly.GetType("MovieDb.MovieDbProviderBase", false);
             var episodeRootObject =
@@ -267,7 +270,8 @@ namespace MediaInfoKeeper.Patch {
         }
 
         private static MethodInfo FindInstanceMethod(Type type, string name, Type[] parameterTypes,
-            Type returnType = null) {
+            Type returnType = null,
+            BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) {
             if (type == null || string.IsNullOrWhiteSpace(name) || parameterTypes == null) return null;
 
             return PatchMethodResolver.Resolve(
@@ -276,7 +280,7 @@ namespace MediaInfoKeeper.Patch {
                 new MethodSignatureProfile {
                     Name = string.Format("{0}.{1}.exact", type.Name, name),
                     MethodName = name,
-                    BindingFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    BindingFlags = flags,
                     IsStatic = false,
                     ParameterTypes = parameterTypes,
                     ReturnType = returnType
@@ -291,6 +295,21 @@ namespace MediaInfoKeeper.Patch {
             harmony.Patch(method, prefix, postfix);
             PatchLog.Patched(logger, nameof(MovieDbTitle), method);
             return 1;
+        }
+
+        // 分层编译可能让泛型方法绕过已注册的补丁。重建现有包装方法，避免重复注册或先卸载。
+        private static void MovieGetMetadataPrefix() {
+            if (!isEnabled || !IsReady) return;
+
+            lock (InitLock) {
+                try {
+                    harmony.CreateProcessor(genericMovieDbInfoIsCompleteMovie).Patch();
+                    harmony.CreateProcessor(genericMovieDbInfoProcessMainInfoMovie).Patch();
+                }
+                catch (Exception ex) {
+                    logger?.Warn("TMDB 电影补丁重新挂载失败：{0}", ex.Message);
+                }
+            }
         }
 
         [HarmonyPrefix]
