@@ -111,7 +111,7 @@ namespace MediaInfoKeeper.Options {
         [DisplayName("音乐直连客户端黑名单")]
         [Description("按客户端名称关键字匹配，命中的客户端不启用音乐 .strm 302 直连。支持逗号、分号或换行分隔。")]
         [VisibleCondition(nameof(EnableStrmAudioDirectRedirect), SimpleCondition.IsTrue)]
-        public string StrmAudioDirectRedirectClientBlacklist { get; set; } = "Emby Web";
+        public string StrmAudioDirectRedirectClientBlacklist { get; set; } = string.Empty;
 
         [DisplayName("Live TV 直连")]
         [Description("客户端直连直播源，无需 Emby 中转。使用 Emby Web 时，若浏览器拦截跨域请求，请安装跨域插件。")]

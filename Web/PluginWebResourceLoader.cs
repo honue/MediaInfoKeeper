@@ -15,7 +15,8 @@ namespace MediaInfoKeeper.Web {
 
         public static void Initialize(IServerConfigurationManager configurationManager) {
             try {
-                PatchHtmlVideoPlayer(configurationManager);
+                PatchPlayerCrossOrigin(configurationManager, "htmlvideoplayer", "&&(elem.crossOrigin=initialSubtitleStream)");
+                PatchPlayerCrossOrigin(configurationManager, "htmlaudioplayer", "&&(elem.crossOrigin=seconds)");
                 MediaInfoKeeperJs = GetResourceStream("mediainfokeeper.js");
                 EdeJs = GetResourceStream("ede.js");
                 BuildShortcutBootstrap(configurationManager);
@@ -38,27 +39,27 @@ namespace MediaInfoKeeper.Web {
             return destination;
         }
 
-        private static void PatchHtmlVideoPlayer(IServerConfigurationManager configurationManager) {
+        private static void PatchPlayerCrossOrigin(IServerConfigurationManager configurationManager,
+            string player, string source) {
             var pluginPath = string.Empty;
             try {
                 var dashboardSourcePath = configurationManager.Configuration.DashboardSourcePath ??
                                           Path.Combine(configurationManager.ApplicationPaths.ApplicationResourcesPath,
                                               "dashboard-ui");
-                pluginPath = Path.Combine(dashboardSourcePath, "modules", "htmlvideoplayer", "plugin.js");
+                pluginPath = Path.Combine(dashboardSourcePath, "modules", player, "plugin.js");
                 if (!File.Exists(pluginPath)) return;
 
-                const string source = "&&(elem.crossOrigin=initialSubtitleStream)";
                 var content = File.ReadAllText(pluginPath);
                 var patchedContent = content.Replace(source, string.Empty);
                 if (!string.Equals(content, patchedContent, StringComparison.Ordinal)) File.WriteAllText(pluginPath, patchedContent);
             }
             catch (UnauthorizedAccessException ex) {
                 Plugin.Instance.Logger.Error(
-                    "PatchHtmlVideoPlayer failed：移除跨域限制失败，无权限修改 dashboard 文件 {0}，请检查 Emby 进程用户和目录挂载权限。", pluginPath);
+                    "PatchPlayerCrossOrigin failed：移除跨域限制失败，无权限修改 dashboard 文件 {0}，请检查 Emby 进程用户和目录挂载权限。", pluginPath);
                 Plugin.Instance.Logger.Error(ex.StackTrace);
             }
             catch (Exception ex) {
-                Plugin.Instance.Logger.Warn("PatchHtmlVideoPlayer failed: {0}", ex.Message);
+                Plugin.Instance.Logger.Warn("PatchPlayerCrossOrigin failed: {0}, {1}", player, ex.Message);
                 Plugin.Instance.Logger.Error(ex.StackTrace);
             }
         }
