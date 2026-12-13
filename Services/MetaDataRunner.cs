@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
@@ -14,13 +15,8 @@ namespace MediaInfoKeeper.Services {
     public static class MetaDataRunner {
         private static readonly object QueueSync = new();
 
-        private static readonly Queue<RefreshRequest> HighestRefreshQueue = new();
-
-        private static readonly Queue<RefreshRequest> HighRefreshQueue = new();
-
-        private static readonly Queue<RefreshRequest> NormalRefreshQueue = new();
-
-        private static readonly Queue<RefreshRequest> LowRefreshQueue = new();
+        // 按 Emby RefreshPriority 从 Highest 到 Low 排列，每个条目仅链首参与调度。
+        private static readonly LinkedList<RefreshRequest>[] Ready = { new(), new(), new(), new() };
 
         private static readonly Dictionary<long, RefreshRequest> InFlightRefreshes = new();
 
@@ -33,10 +29,9 @@ namespace MediaInfoKeeper.Services {
         /// </summary>
         /// <param name="maxConcurrent">最大并发数。</param>
         public static void Configure(int maxConcurrent) {
-            Volatile.Write(ref maxConcurrentCount, Math.Max(1, maxConcurrent));
-
             lock (QueueSync) {
-                StartWorkersInsideLock();
+                maxConcurrentCount = Math.Max(1, maxConcurrent);
+                DispatchInsideLock();
             }
         }
 
@@ -44,11 +39,13 @@ namespace MediaInfoKeeper.Services {
         ///     获取元数据刷新 runner 的实时队列状态。
         /// </summary>
         public static QueueStats GetQueueStats() {
-            return new QueueStats {
-                Waiting = Math.Max(0, Volatile.Read(ref waitingCount)),
-                Running = Math.Max(0, Volatile.Read(ref activeCount)),
-                MaxConcurrent = GetMaxConcurrent()
-            };
+            lock (QueueSync) {
+                return new QueueStats {
+                    Waiting = waitingCount,
+                    Running = activeCount,
+                    MaxConcurrent = maxConcurrentCount
+                };
+            }
         }
 
         /// <summary>
@@ -81,13 +78,7 @@ namespace MediaInfoKeeper.Services {
             CancellationToken cancellationToken = default,
             RefreshPriority priority = RefreshPriority.Normal,
             bool allowFfProcess = false) {
-            await RefreshMetaDataAsync(internalId, GetRefreshOptions(), cancellationToken, priority,
-                    allowFfProcess: allowFfProcess)
-                .ConfigureAwait(false);
-        }
-
-        private static MetadataRefreshOptions GetRefreshOptions() {
-            return new MetadataRefreshOptions(new DirectoryService(Plugin.SharedLogger, Plugin.FileSystem)) {
+            var options = new MetadataRefreshOptions(new DirectoryService(Plugin.SharedLogger, Plugin.FileSystem)) {
                 EnableRemoteContentProbe = false,
                 MetadataRefreshMode = MetadataRefreshMode.FullRefresh,
                 ReplaceAllMetadata = true,
@@ -96,6 +87,8 @@ namespace MediaInfoKeeper.Services {
                 EnableThumbnailImageExtraction = Plugin.Instance?.Options?.MainPage?.PlugginEnabled ?? true,
                 EnableSubtitleDownloading = false
             };
+            await RefreshMetaDataAsync(internalId, options, cancellationToken, priority, allowFfProcess: allowFfProcess)
+                .ConfigureAwait(false);
         }
 
         private static Task QueueRefresh(
@@ -106,34 +99,40 @@ namespace MediaInfoKeeper.Services {
             bool replaceQueued = false,
             bool allowFfProcess = false) {
             lock (QueueSync) {
-                if (InFlightRefreshes.TryGetValue(internalId, out var existing)) {
-                    if (!existing.Started && !existing.Disabled && allowFfProcess) existing.AllowFfProcess = true;
+                cancellationToken.ThrowIfCancellationRequested();
+                if ((uint)priority >= Ready.Length) priority = RefreshPriority.Normal;
+                InFlightRefreshes.TryGetValue(internalId, out var head);
+                RefreshRequest tail = null;
+                for (var current = head; current != null; current = current.Next) {
+                    tail = current;
+                    // 可取消的请求不能替其他调用方承担刷新，否则取消会连带丢失工作。
+                    var sameToken = current.CancellationToken == cancellationToken;
+                    if (!sameToken && current.CancellationToken.CanBeCanceled) continue;
 
-                    if (!existing.Started &&
-                        !existing.Disabled &&
-                        (replaceQueued || priority < existing.Priority)) {
-                        existing.Disabled = true;
-                        waitingCount = Math.Max(0, waitingCount - 1);
-                        Volatile.Write(ref waitingCount, waitingCount);
-
-                        var replacement = new RefreshRequest {
-                            InternalId = internalId,
-                            Options = options,
-                            Priority = priority,
-                            CancellationToken = cancellationToken,
-                            AllowFfProcess = allowFfProcess,
-                            ValidateAssociationAfterRefresh = existing.ValidateAssociationAfterRefresh,
-                            Completion = existing.Completion
-                        };
-
-                        InFlightRefreshes[internalId] = replacement;
-                        GetQueue(priority).Enqueue(replacement);
-                        waitingCount++;
-                        Volatile.Write(ref waitingCount, waitingCount);
-                        StartWorkersInsideLock();
+                    var covered = CoversRefresh(current.Options, options);
+                    if (current == head && current.ReadyNode == null) {
+                        if (covered && (!allowFfProcess || current.AllowFfProcess)) return current.Completion.Task;
+                        continue;
                     }
 
-                    return existing.Completion.Task;
+                    // 选项各有侧重时分别执行，避免把单条目的替换操作扩大到递归子项。
+                    var canReplace = sameToken && CoversRefresh(options, current.Options);
+                    if (!covered && !canReplace) continue;
+
+                    current.AllowFfProcess |= allowFfProcess;
+                    if (canReplace && (!covered || replaceQueued || priority < current.Priority)) {
+                        current.Options = options;
+                    }
+
+                    if (priority < current.Priority) {
+                        current.Priority = priority;
+                        if (current.ReadyNode != null) {
+                            current.ReadyNode.List.Remove(current.ReadyNode);
+                            Ready[(int)priority].AddLast(current.ReadyNode);
+                        }
+                    }
+
+                    return current.Completion.Task;
                 }
 
                 var request = new RefreshRequest {
@@ -141,86 +140,59 @@ namespace MediaInfoKeeper.Services {
                     Options = options,
                     Priority = priority,
                     CancellationToken = cancellationToken,
-                    AllowFfProcess = allowFfProcess,
-                    Completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
+                    AllowFfProcess = allowFfProcess
                 };
 
-                InFlightRefreshes[internalId] = request;
-                GetQueue(priority).Enqueue(request);
                 waitingCount++;
-                Volatile.Write(ref waitingCount, waitingCount);
-                StartWorkersInsideLock();
+                if (tail != null) tail.Next = request;
+                else {
+                    InFlightRefreshes.Add(internalId, request);
+                    request.ReadyNode = Ready[(int)priority].AddLast(request);
+                    DispatchInsideLock();
+                }
+
                 return request.Completion.Task;
             }
         }
 
-        private static Queue<RefreshRequest> GetQueue(RefreshPriority priority) {
-            switch (priority) {
-                case RefreshPriority.Highest:
-                    return HighestRefreshQueue;
-                case RefreshPriority.High:
-                    return HighRefreshQueue;
-                case RefreshPriority.Low:
-                    return LowRefreshQueue;
-                case RefreshPriority.Normal:
-                default:
-                    return NormalRefreshQueue;
+        private static bool CoversRefresh(MetadataRefreshOptions existing, MetadataRefreshOptions requested) {
+            if (requested.Recursive) {
+                // Default 递归由 Emby 校验子项，完整递归由插件展开，两种路径不能互相替代。
+                if (!existing.Recursive || ShouldExpandRecursive(existing) != ShouldExpandRecursive(requested))
+                    return false;
+                if (existing.RefreshPaths?.Length > 0 &&
+                    (requested.RefreshPaths == null || !existing.RefreshPaths.SequenceEqual(requested.RefreshPaths)))
+                    return false;
             }
+
+            return existing.MetadataRefreshMode >= requested.MetadataRefreshMode &&
+                   existing.ImageRefreshMode >= requested.ImageRefreshMode &&
+                   (existing.ReplaceAllMetadata || !requested.ReplaceAllMetadata) &&
+                   (existing.ReplaceAllImages || !requested.ReplaceAllImages) &&
+                   (existing.ReplaceThumbnailImages || !requested.ReplaceThumbnailImages);
         }
 
-        private static void StartWorkersInsideLock() {
-            var maxConcurrent = GetMaxConcurrent();
-            while (activeCount < maxConcurrent && waitingCount > 0) {
-                activeCount++;
-                Volatile.Write(ref activeCount, activeCount);
-                _ = Task.Run(ProcessQueueAsync);
-            }
-        }
-
-        private static async Task ProcessQueueAsync() {
-            while (true) {
-                RefreshRequest request;
-                lock (QueueSync) {
-                    if (waitingCount == 0 || activeCount > GetMaxConcurrent()) {
-                        activeCount = Math.Max(0, activeCount - 1);
-                        Volatile.Write(ref activeCount, activeCount);
-                        return;
-                    }
-
-                    request = TakeNextRequestInsideLock();
+        private static void DispatchInsideLock() {
+            foreach (var queue in Ready) {
+                while (queue.First != null) {
+                    if (activeCount >= maxConcurrentCount) return;
+                    var request = queue.First.Value;
+                    queue.RemoveFirst();
+                    request.ReadyNode = null;
+                    waitingCount--;
+                    activeCount++;
+                    _ = Task.Run(() => ProcessRefreshAsync(request));
                 }
-
-                await ProcessRefreshAsync(request).ConfigureAwait(false);
             }
-        }
-
-        private static RefreshRequest TakeNextRequestInsideLock() {
-            while (true) {
-                var request = GetNextQueueInsideLock().Dequeue();
-                if (request.Disabled) continue;
-
-                request.Started = true;
-                waitingCount--;
-                Volatile.Write(ref waitingCount, waitingCount);
-                return request;
-            }
-        }
-
-        private static Queue<RefreshRequest> GetNextQueueInsideLock() {
-            if (HighestRefreshQueue.Count > 0) return HighestRefreshQueue;
-
-            if (HighRefreshQueue.Count > 0) return HighRefreshQueue;
-
-            return NormalRefreshQueue.Count > 0
-                ? NormalRefreshQueue
-                : LowRefreshQueue;
         }
 
         private static async Task ProcessRefreshAsync(RefreshRequest request) {
+            BaseItem item = null;
+            OperationCanceledException cancellation = null;
             try {
                 request.CancellationToken.ThrowIfCancellationRequested();
 
-                var item = Plugin.LibraryManager?.GetItemById(request.InternalId);
+                item = Plugin.LibraryManager?.GetItemById(request.InternalId);
                 if (item != null) {
                     if (ShouldExpandRecursive(request.Options) && item is Folder folder)
                         await RefreshRecursiveFolderAsync(folder, request)
@@ -229,30 +201,36 @@ namespace MediaInfoKeeper.Services {
                         await RefreshItemAsync(item, request.Options, request.CancellationToken, request.AllowFfProcess)
                             .ConfigureAwait(false);
                 }
-
-                request.Completion.TrySetResult(true);
             }
             catch (OperationCanceledException ex) {
-                request.Completion.TrySetCanceled(ex.CancellationToken);
+                cancellation = ex;
             }
             catch (Exception ex) {
-                var displayName = Plugin.LibraryManager?.GetItemById(request.InternalId) is BaseItem item
-                    ? item.FileName ?? item.Path ?? item.Name
-                    : request.InternalId.ToString();
+                var displayName = item?.FileName ?? item?.Path ?? item?.Name ?? request.InternalId.ToString();
                 Plugin.SharedLogger?.Error($"元数据刷新失败 item={displayName}");
                 Plugin.SharedLogger?.Error(ex.Message);
                 Plugin.SharedLogger?.Debug(ex.StackTrace);
-                request.Completion.TrySetResult(true);
             }
             finally {
                 lock (QueueSync) {
-                    if (InFlightRefreshes.TryGetValue(request.InternalId, out var current) &&
-                        ReferenceEquals(current, request)) {
+                    activeCount--;
+                    if (request.Next != null) {
+                        var next = request.Next;
+                        next.ValidateAssociationAfterRefresh |= request.ValidateAssociationAfterRefresh;
+                        InFlightRefreshes[request.InternalId] = next;
+                        next.ReadyNode = Ready[(int)next.Priority].AddLast(next);
+                    }
+                    else {
                         InFlightRefreshes.Remove(request.InternalId);
-                        if (request.ValidateAssociationAfterRefresh) QueueAssociationValidation(request.InternalId);
                     }
 
-                    StartWorkersInsideLock();
+                    // 先更新队列再通知调用方，避免下一次提交复用已完成的任务。
+                    if (cancellation != null) request.Completion.TrySetCanceled(cancellation.CancellationToken);
+                    else request.Completion.TrySetResult(true);
+
+                    if (request.Next == null && request.ValidateAssociationAfterRefresh)
+                        QueueAssociationValidation(request.InternalId);
+                    else DispatchInsideLock();
                 }
             }
         }
@@ -262,7 +240,12 @@ namespace MediaInfoKeeper.Services {
             MetadataRefreshOptions options,
             CancellationToken cancellationToken,
             bool allowFfProcess) {
-            if (item is Video || item is Audio) Plugin.SharedLogger?.Info("刷新元数据 {0}", item.FileName);
+            if (item is Series or Season or Episode) {
+                var name = item is Episode ? item.FileName : $"{item.GetType().Name} {item.Name}";
+                Plugin.SharedLogger?.Info("刷新元数据 {0} id={1} metadata={2} images={3}",
+                    name, item.InternalId, options.MetadataRefreshMode, options.ImageRefreshMode);
+            }
+            else if (item is Video or Audio) Plugin.SharedLogger?.Info("刷新元数据 {0}", item.FileName);
 
             var previousSeriesKey = (item as Series)?.PresentationUniqueKey;
             await Plugin.MetaDataService
@@ -332,19 +315,10 @@ namespace MediaInfoKeeper.Services {
         }
 
         private static bool ShouldExpandRecursive(MetadataRefreshOptions options) {
-            return options.Recursive && HasRecursiveChildRefreshWork(options);
-        }
-
-        private static bool HasRecursiveChildRefreshWork(MetadataRefreshOptions options) {
-            return options.MetadataRefreshMode == MetadataRefreshMode.FullRefresh ||
-                   options.ImageRefreshMode == MetadataRefreshMode.FullRefresh ||
-                   options.ReplaceAllMetadata ||
-                   options.ReplaceAllImages ||
-                   options.ReplaceThumbnailImages;
-        }
-
-        private static int GetMaxConcurrent() {
-            return Math.Max(1, Volatile.Read(ref maxConcurrentCount));
+            return options.Recursive &&
+                   (options.MetadataRefreshMode == MetadataRefreshMode.FullRefresh ||
+                    options.ImageRefreshMode == MetadataRefreshMode.FullRefresh ||
+                    options.ReplaceAllMetadata || options.ReplaceAllImages || options.ReplaceThumbnailImages);
         }
 
         /// <summary>
@@ -371,15 +345,16 @@ namespace MediaInfoKeeper.Services {
 
             public RefreshPriority Priority { get; set; }
 
-            public CancellationToken CancellationToken { get; set; }
+            public CancellationToken CancellationToken { get; init; }
 
             public bool AllowFfProcess { get; set; }
 
-            public TaskCompletionSource<bool> Completion { get; set; }
+            public TaskCompletionSource<bool> Completion { get; } =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            public bool Started { get; set; }
+            public RefreshRequest Next { get; set; }
 
-            public bool Disabled { get; set; }
+            public LinkedListNode<RefreshRequest> ReadyNode { get; set; }
 
             public bool ValidateAssociationAfterRefresh { get; set; }
         }
