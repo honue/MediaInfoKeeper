@@ -241,9 +241,14 @@ namespace MediaInfoKeeper.Services {
             CancellationToken cancellationToken,
             bool allowFfProcess) {
             if (item is Series or Season or Episode) {
-                var name = item is Episode ? item.FileName : $"{item.GetType().Name} {item.Name}";
-                Plugin.SharedLogger?.Info("刷新元数据 {0} id={1} metadata={2} images={3}",
-                    name, item.InternalId, options.MetadataRefreshMode, options.ImageRefreshMode);
+                var name = item is Episode ? item.FileName : item.Name;
+                if (item is Season season) {
+                    var seriesName = string.IsNullOrWhiteSpace(season.SeriesName) ? season.Series?.Name : season.SeriesName;
+                    if (!string.IsNullOrWhiteSpace(seriesName)) name = $"{seriesName} {season.Name}";
+                }
+
+                Plugin.SharedLogger?.Info("刷新元数据 {0} {1} id={2} metadata={3} images={4}",
+                    item.GetType().Name, name, item.InternalId, options.MetadataRefreshMode, options.ImageRefreshMode);
             }
             else if (item is Video or Audio) Plugin.SharedLogger?.Info("刷新元数据 {0}", item.FileName);
 

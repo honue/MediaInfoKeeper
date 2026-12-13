@@ -25,6 +25,7 @@ namespace MediaInfoKeeper.Options {
 
         public override string EditorDescription => string.Empty;
 
+        [Description("新媒体入库时，可设置是否自动提取媒体信息、刷新元数据或扫描片头片尾。")]
         public GenericItemList ItemAddedTaskEntries { get; set; } = new();
 
         public GenericItemList ScheduledTaskEntries { get; set; } = new();
@@ -184,7 +185,7 @@ namespace MediaInfoKeeper.Options {
         private static GenericItemList BuildItemAddedTaskEntries() {
             return new GenericItemList(new[] {
                 new GenericListItem {
-                    PrimaryText = "入库处理范围",
+                    PrimaryText = "媒体入库自动化",
                     Button1 = new ButtonItem("配置") {
                         CommandId = "main.itemAdded.configure",
                         Icon = IconNames.settings
