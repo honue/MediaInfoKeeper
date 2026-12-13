@@ -383,6 +383,17 @@ namespace MediaInfoKeeper.Patch {
             });
 
             registrations.Add(new PatchRegistration {
+                Name = nameof(LiveTvDirectPlay),
+                Initialize = options => LiveTvDirectPlay.Initialize(logger,
+                    options.Enhance.EnableLiveTvDirectPlay, options.Enhance.LiveTvDirectPlayClientBlacklist),
+                Configure = options => LiveTvDirectPlay.Configure(
+                    IsPluginEnabled(options) && options.Enhance.EnableLiveTvDirectPlay,
+                    options.Enhance.LiveTvDirectPlayClientBlacklist),
+                IsEnabled = options => IsPluginEnabled(options) && options.Enhance.EnableLiveTvDirectPlay,
+                IsReady = () => LiveTvDirectPlay.IsReady
+            });
+
+            registrations.Add(new PatchRegistration {
                 Name = "StrmVideoDirectRedirect",
                 Initialize = options => StrmVideoDirectRedirect.Initialize(
                     logger,

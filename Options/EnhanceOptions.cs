@@ -113,6 +113,15 @@ namespace MediaInfoKeeper.Options {
         [VisibleCondition(nameof(EnableStrmAudioDirectRedirect), SimpleCondition.IsTrue)]
         public string StrmAudioDirectRedirectClientBlacklist { get; set; } = "Emby Web";
 
+        [DisplayName("Live TV 直连")]
+        [Description("客户端直连直播源，无需 Emby 中转。使用 Emby Web 时，若浏览器拦截跨域请求，请安装跨域插件。")]
+        public bool EnableLiveTvDirectPlay { get; set; } = false;
+
+        [DisplayName("Live TV 直连客户端黑名单")]
+        [Description("匹配客户端名称的关键字，命中后由 Emby 处理直播。支持逗号、分号或换行分隔。")]
+        [VisibleCondition(nameof(EnableLiveTvDirectPlay), SimpleCondition.IsTrue)]
+        public string LiveTvDirectPlayClientBlacklist { get; set; } = string.Empty;
+
         [DisplayName("启用深度删除")]
         [Description("删除媒体时，尝试级联删除 STRM 或软链接目标文件及相关文件和空目录。")]
         public bool EnableDeepDelete { get; set; } = false;
@@ -279,7 +288,9 @@ namespace MediaInfoKeeper.Options {
                 nameof(StrmVideoDirectRedirectClientBlacklist),
                 nameof(EnableStrmAudioDirectRedirect),
                 nameof(StrmAudioDirectRedirectFollow302),
-                nameof(StrmAudioDirectRedirectClientBlacklist));
+                nameof(StrmAudioDirectRedirectClientBlacklist),
+                nameof(EnableLiveTvDirectPlay),
+                nameof(LiveTvDirectPlayClientBlacklist));
 
             AddGroup("深度删除", "",
                 nameof(EnableDeepDelete));
