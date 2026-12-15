@@ -1,4 +1,3 @@
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
@@ -34,27 +33,6 @@ namespace MediaInfoKeeper.Services {
             }
             else if (item is Video or Audio) Plugin.SharedLogger?.Info("刷新元数据 {0}", item.FileName);
 
-            var previousSeriesKey = (item as Series)?.PresentationUniqueKey;
-            await RefreshFullItemAsync(item, options, cancellationToken, allowFfProcess).ConfigureAwait(false);
-
-            if (item is Series series &&
-                !string.Equals(previousSeriesKey, series.PresentationUniqueKey, StringComparison.Ordinal)) {
-                // 剧识别后展示标识可能改变。按物理祖先关系找季和集，不能依赖此时已经失效的展示关联。
-                var children = Plugin.LibraryManager.GetItemList(new InternalItemsQuery {
-                    AncestorIds = new[] { series.InternalId },
-                    IncludeItemTypes = new[] { nameof(Season), nameof(Episode) },
-                    Recursive = true,
-                    GroupByPresentationUniqueKey = false
-                });
-                foreach (var child in children)
-                    if (!string.Equals(child.SeriesPresentationUniqueKey, series.PresentationUniqueKey,
-                            StringComparison.Ordinal))
-                        MetaDataRunner.QueueAssociationValidation(child.InternalId);
-            }
-        }
-
-        private async Task RefreshFullItemAsync(BaseItem item, MetadataRefreshOptions options,
-            CancellationToken cancellationToken, bool allowFfProcess) {
             if (allowFfProcess) {
                 using (FfProcessGuard.Allow()) {
                     await providerManager

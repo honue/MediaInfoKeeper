@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
@@ -11,6 +12,8 @@ using MediaInfoKeeper.Store;
 namespace MediaInfoKeeper.Services {
     /// <summary>处理 ItemAdded，按媒体库配置准备媒体信息、提交单项刷新并执行入库后处理。</summary>
     internal sealed class AutoRefreshService {
+        // 在 ItemAdded 返回前登记，避免线程池调度颠倒 Emby 的父子事件顺序。
+        private readonly Dictionary<long, Task> pendingParents = new();
         private readonly Plugin plugin;
         private readonly SemaphoreSlim itemAddedSemaphore;
 
@@ -24,10 +27,35 @@ namespace MediaInfoKeeper.Services {
             var item = e?.Item;
             if (item == null || item.InternalId <= 0) return;
 
-            _ = Task.Run(() => ProcessAddedItemAsync(item));
+            if (item is not (Season or Series or Episode)) {
+                _ = Task.Run(() => ProcessAddedItemAsync(item, Task.CompletedTask, false));
+                return;
+            }
+
+            var parent = item is Season or Episode ? e.Parent : null;
+            var parentId = parent?.InternalId > 0 ? parent.InternalId : item.ParentId;
+            var seriesId = item.SeriesId;
+            if (seriesId == 0 && parent is Season season)
+                seriesId = season.SeriesId > 0 ? season.SeriesId : season.ParentId;
+
+            lock (pendingParents) {
+                var tracked = item is Series or Season;
+                if (tracked && pendingParents.ContainsKey(item.InternalId)) return;
+
+                // 只捕获已登记的物理父级。展示标识可能在父剧识别后改变。
+                var dependency = Task.CompletedTask;
+                if (item is Season or Episode) {
+                    dependency = pendingParents.GetValueOrDefault(parentId, Task.CompletedTask);
+                    if (seriesId > 0 && seriesId != parentId && pendingParents.TryGetValue(seriesId, out var series))
+                        dependency = Task.WhenAll(dependency, series);
+                }
+
+                var task = Task.Run(() => ProcessAddedItemAsync(item, dependency, tracked));
+                if (tracked) pendingParents.Add(item.InternalId, task);
+            }
         }
 
-        private async Task ProcessAddedItemAsync(BaseItem item) {
+        private async Task ProcessAddedItemAsync(BaseItem item, Task dependency, bool tracked) {
             var itemId = item.InternalId;
             try {
                 bool refreshMetadata, scanIntro, scanFavoriteIntro;
@@ -60,7 +88,11 @@ namespace MediaInfoKeeper.Services {
                     itemAddedSemaphore.Release();
                 }
 
-                if (refreshMetadata) await RefreshAddedItemAsync(item).ConfigureAwait(false);
+                // 等待期间既不持有媒体信息信号量，也不占用元数据队列槽位。
+                if (refreshMetadata) {
+                    await dependency.ConfigureAwait(false);
+                    await RefreshAddedItemAsync(item).ConfigureAwait(false);
+                }
 
                 if (item is Episode episode) {
                     if (episode.ExtraType == null)
@@ -72,6 +104,11 @@ namespace MediaInfoKeeper.Services {
             catch (Exception ex) {
                 plugin.Logger.Error($"入库处理失败 itemId={itemId} {ex.Message}");
                 plugin.Logger.Debug(ex.StackTrace);
+            }
+            finally {
+                if (tracked) {
+                    lock (pendingParents) pendingParents.Remove(itemId);
+                }
             }
         }
 
@@ -107,8 +144,10 @@ namespace MediaInfoKeeper.Services {
                 EnableThumbnailImageExtraction = Plugin.Instance?.Options?.MainPage?.PlugginEnabled ?? true,
                 EnableSubtitleDownloading = false
             };
+            // 父剧识别后先更新季关联，避免季排在整批待识别的剧和分集后面。
+            var priority = item is Series or Episode ? RefreshPriority.High : RefreshPriority.Highest;
             return MetaDataRunner.RefreshMetaDataAsync(item.InternalId, options,
-                priority: RefreshPriority.Highest, allowFfProcess: true);
+                priority: priority, allowFfProcess: true);
         }
 
         private async Task PrepareMediaInfoAsync(BaseItem item, long itemId, string itemDisplayName, bool extractMediaInfo) {

@@ -4,13 +4,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using HarmonyLib;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Logging;
 
 namespace MediaInfoKeeper.Patch {
     /// <summary>
-    ///     在 Emby 首次 Default 刷新新条目时屏蔽远程元数据和远程图片提供器。
+    ///     仅对启用入库元数据刷新的媒体库，在首次 Default 刷新时屏蔽远程提供器。
     ///     插件后续主动发起的 FullRefresh 不在该作用域内，仍按媒体库配置执行远程刮削。
     /// </summary>
     public static class FirstRefreshRemoteBlock {
@@ -166,6 +167,12 @@ namespace MediaInfoKeeper.Patch {
                 item.DateLastRefreshed != default ||
                 options.MetadataRefreshMode != MetadataRefreshMode.Default)
                 return;
+
+            if (item is not (Folder or Video or Audio) || item.InternalId <= 0) return;
+            var scope = Plugin.Instance?.OptionsStore.GetOptions()?.MainPage?.ItemAddedTaskEditor?.ItemAddedRefreshMetadataLibraries;
+            var libraries = Plugin.LibraryService;
+            if (string.IsNullOrWhiteSpace(scope) || libraries == null ||
+                !libraries.IsLibraryScopeMatch(libraries.GetItemLibraryScopeKeys(item), scope)) return;
 
             __state = new FirstRefreshScopeState {
                 PreviousItem = CurrentFirstRefreshItem.Value

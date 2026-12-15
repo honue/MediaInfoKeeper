@@ -198,7 +198,6 @@ namespace MediaInfoKeeper.Services {
         private static void CompleteInsideLock(RefreshRequest request, OperationCanceledException cancellation) {
             if (request.Next != null) {
                 var next = request.Next;
-                next.ValidateAssociationAfterRefresh |= request.ValidateAssociationAfterRefresh;
                 InFlightRefreshes[request.InternalId] = next;
                 next.ReadyNode = Ready[(int)next.Priority].AddLast(next);
             }
@@ -210,30 +209,7 @@ namespace MediaInfoKeeper.Services {
             if (cancellation != null) request.Completion.TrySetCanceled(cancellation.CancellationToken);
             else request.Completion.TrySetResult(true);
 
-            if (request.Next == null && request.ValidateAssociationAfterRefresh)
-                QueueAssociationValidation(request.InternalId);
-            else DispatchInsideLock();
-        }
-
-        internal static void QueueAssociationValidation(long itemId) {
-            lock (QueueSync) {
-                if (InFlightRefreshes.TryGetValue(itemId, out var existing)) {
-                    // 不能被普通去重吞掉：当前刷新可能已使用旧剧标识，结束后必须再校验一次。
-                    existing.ValidateAssociationAfterRefresh = true;
-                    return;
-                }
-
-                var options = new MetadataRefreshOptions(new DirectoryService(Plugin.SharedLogger, Plugin.FileSystem)) {
-                    MetadataRefreshMode = MetadataRefreshMode.ValidationOnly,
-                    ImageRefreshMode = MetadataRefreshMode.ValidationOnly,
-                    EnableRemoteContentProbe = false,
-                    EnableThumbnailImageExtraction = false,
-                    EnableSubtitleDownloading = false,
-                    Recursive = false
-                };
-                // 只提交，不在父任务中等待，保持并发数为 1 时也能继续执行。
-                _ = QueueRefresh(itemId, options, CancellationToken.None, RefreshPriority.Highest);
-            }
+            DispatchInsideLock();
         }
 
         // 只给 runner 持有的递归任务借出空闲槽位。父任务自己执行一路，永不等待空闲槽。
@@ -341,8 +317,6 @@ namespace MediaInfoKeeper.Services {
 
             public TaskCompletionSource<bool> Completion { get; } =
                 new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            public bool ValidateAssociationAfterRefresh { get; set; }
 
             public RefreshRequest Next { get; set; }
 
