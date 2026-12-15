@@ -33,7 +33,7 @@ namespace MediaInfoKeeper.Options {
         [VisibleCondition(nameof(ShowRefreshQueueStatus), SimpleCondition.IsTrue)]
         [DisplayName("刷新队列")]
         public StatusItem RefreshQueueStatus { get; set; } = new("刷新队列",
-            "元数据刷新：0 / 0  · 0 等待\n媒体信息提取：0 / 0  · 0 等待", ItemStatus.Succeeded);
+            "提取媒体信息：0 / 0\n刷新媒体元数据：0 / 0", ItemStatus.Succeeded);
 
         [Browsable(false)] public bool ShowRefreshQueueStatus { get; set; } = true;
 

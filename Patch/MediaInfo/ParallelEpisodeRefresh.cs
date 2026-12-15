@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -42,13 +41,20 @@ namespace MediaInfoKeeper.Patch {
             try {
                 var invoke = method.CreateDelegate<RefreshRecursive>();
                 new Harmony("mediainfokeeper.parallelepisoderefresh").Patch(method,
-                    new HarmonyMethod(typeof(ParallelEpisodeRefresh), nameof(Prefix)));
+                    new HarmonyMethod(typeof(ParallelEpisodeRefresh), nameof(Prefix)),
+                    new HarmonyMethod(typeof(ParallelEpisodeRefresh), nameof(Postfix)));
                 refresh = invoke;
                 PatchLog.Patched(logger, nameof(ParallelEpisodeRefresh), method);
             }
             catch (Exception ex) {
                 PatchLog.InitFailed(logger, nameof(ParallelEpisodeRefresh), ex.ToString());
             }
+        }
+
+        // 并发分集会用同一个 Season 包装每次单集调用。跳过这些包装，原生递归仍会进入每个 Episode。
+        private static void Postfix(BaseItem __instance, IProgress<double> __6, ref Task<ItemUpdateType> __result) {
+            if (__6 is not IgnoreProgress)
+                __result = MetaDataRunner.TrackRecursiveItem(__instance.InternalId, __result);
         }
 
         private static bool Prefix(BaseItem __instance, BaseItem[] __0, MetadataRefreshOptions __1, BaseItem[] __2,
@@ -68,7 +74,6 @@ namespace MediaInfoKeeper.Patch {
         private static async Task<ItemUpdateType> RunAsync(BaseItem parent, BaseItem[] children,
             MetadataRefreshOptions options, BaseItem[] folders, LibraryOptions library, bool recursive,
             Dictionary<long, bool> newItemIds, IProgress<double> progress, CancellationToken token, int extra) {
-            var timer = Stopwatch.StartNew();
             var next = -1;
             var completed = 0;
             var workers = new Task<ItemUpdateType>[extra + 1];
@@ -100,8 +105,6 @@ namespace MediaInfoKeeper.Patch {
             var results = await Task.WhenAll(workers).ConfigureAwait(false);
             var combined = ItemUpdateType.None;
             foreach (var result in results) combined |= result;
-            Plugin.SharedLogger?.Info("分集递归刷新完成 seasonId={0} 集数={1} 并发额度={2} 耗时={3}ms",
-                parent.InternalId, completed, workers.Length, timer.ElapsedMilliseconds);
             return combined;
         }
 

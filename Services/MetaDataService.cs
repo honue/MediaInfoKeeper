@@ -22,7 +22,7 @@ namespace MediaInfoKeeper.Services {
             bool allowFfProcess) {
             if (item == null || options == null) return;
 
-            if (item is Series or Season or Episode or Movie) {
+            if (item is Folder or Episode or Movie) {
                 var name = item is Episode or Movie ? item.FileName : item.Name;
                 if (item is Season season) {
                     var seriesName = string.IsNullOrWhiteSpace(season.SeriesName) ? season.Series?.Name : season.SeriesName;

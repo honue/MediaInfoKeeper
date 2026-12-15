@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Entities.Audio;
+using MediaInfoKeeper.Patch;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Library;
 
@@ -20,6 +22,8 @@ namespace MediaInfoKeeper.Services {
 
         private static readonly Dictionary<long, RefreshRequest> InFlightRefreshes = new();
 
+        // 只跟踪已派发的顶层请求，递归分集借用的槽位不增加剩余任务数。
+        private static readonly HashSet<RefreshRequest> RunningRoots = new();
         private static readonly AsyncLocal<RefreshRequest> Current = new();
 
         private static int maxConcurrentCount = 3;
@@ -45,6 +49,7 @@ namespace MediaInfoKeeper.Services {
                 return new QueueStats {
                     Waiting = waitingCount,
                     Running = activeCount,
+                    Total = waitingCount + RunningRoots.Sum(r => r.Remaining),
                     MaxConcurrent = maxConcurrentCount
                 };
             }
@@ -156,6 +161,7 @@ namespace MediaInfoKeeper.Services {
                     request.ReadyNode = null;
                     waitingCount--;
                     activeCount++;
+                    RunningRoots.Add(request);
                     _ = Task.Run(() => ProcessRefreshAsync(request));
                 }
             }
@@ -169,6 +175,7 @@ namespace MediaInfoKeeper.Services {
 
                 item = Plugin.LibraryManager?.GetItemById(request.InternalId);
                 if (item != null) {
+                    InitializeRemaining(request, item);
                     Current.Value = request;
                     await Plugin.MetaDataService.RefreshMetaDataAsync(item, request.Options, request.CancellationToken,
                             request.AllowFfProcess)
@@ -188,6 +195,7 @@ namespace MediaInfoKeeper.Services {
                 Current.Value = null;
                 lock (QueueSync) {
                     activeCount--;
+                    RunningRoots.Remove(request);
                     CompleteInsideLock(request, cancellation);
                 }
             }
@@ -208,6 +216,62 @@ namespace MediaInfoKeeper.Services {
             else request.Completion.TrySetResult(true);
 
             DispatchInsideLock();
+        }
+
+        private static void InitializeRemaining(RefreshRequest request, BaseItem item) {
+            if (!request.Options.Recursive || item is not Folder folder ||
+                !ParallelEpisodeRefresh.IsReady || !ParallelEpisodeRefresh.Enabled ||
+                request.Options.RefreshPaths?.Length > 0) return;
+
+            try {
+                var token = request.CancellationToken;
+                // 按原生验证范围做 COUNT，不枚举或缓存子项。虚拟专辑通过 AlbumIds 关联音轨。
+                var query = new InternalItemsQuery { Recursive = true, ForceOriginalFolders = true, AllowOwnedItems = true };
+                if (folder is MusicAlbum) {
+                    query.AlbumIds = new[] { folder.InternalId };
+                    query.IncludeItemTypes = new[] { nameof(Audio) };
+                }
+                else {
+                    query.AncestorIds = folder.GetIdsForAncestorIdsQuery(null, null, token);
+                    if (query.AncestorIds.Length == 0) return;
+                }
+
+                var count = Plugin.Instance.ItemRepository.GetCount(query, token);
+                // 整库只计物理目录下的内容，直接刷新剧、季等文件夹时也计入其自身。
+                if (folder is CollectionFolder) request.LibraryRoots = query.AncestorIds;
+                else count++;
+                lock (QueueSync) request.Remaining = Math.Max(1, count);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) {
+                Plugin.SharedLogger?.Warn("统计刷新条目失败 id={0}，按单个任务显示：{1}", item.InternalId, ex.Message);
+            }
+        }
+
+        // 最后一项保留到整个请求收尾，取消或失败后由 RunningRoots 统一移除。
+        internal static Task<ItemUpdateType> TrackRecursiveItem(long id, Task<ItemUpdateType> task) {
+            var request = Current.Value;
+            if (request == null || Volatile.Read(ref request.Remaining) <= 1 ||
+                Array.IndexOf(request.LibraryRoots, id) >= 0) return task;
+
+            // 叶子节点通常同步完成，直接复用原任务。
+            if (!task.IsCompleted) return AwaitCompletionAsync(request, task);
+            DecrementRemaining(request);
+            return task;
+        }
+
+        private static async Task<ItemUpdateType> AwaitCompletionAsync(RefreshRequest request, Task<ItemUpdateType> task) {
+            try {
+                return await task.ConfigureAwait(false);
+            }
+            finally {
+                DecrementRemaining(request);
+            }
+        }
+
+        private static void DecrementRemaining(RefreshRequest request) {
+            lock (QueueSync) {
+                if (request.Remaining > 1) request.Remaining--;
+            }
         }
 
         // 只给 runner 持有的递归任务借出空闲槽位。父任务自己执行一路，永不等待空闲槽。
@@ -299,10 +363,13 @@ namespace MediaInfoKeeper.Services {
             public int MaxConcurrent { get; set; }
 
             /// <summary>尚未完成的任务总数。</summary>
-            public int Total => Waiting + Running;
+            public int Total { get; init; }
         }
 
         private sealed class RefreshRequest {
+            public int Remaining = 1;
+            public long[] LibraryRoots = Array.Empty<long>();
+
             public long InternalId { get; set; }
 
             public MetadataRefreshOptions Options { get; set; }
