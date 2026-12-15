@@ -84,16 +84,14 @@ namespace MediaInfoKeeper.Services {
                 RefreshRequest tail = null;
                 for (var current = head; current != null; current = current.Next) {
                     tail = current;
+                    // 只有链首可能正在执行。新请求只与等待项合并，仍按同一 ID 串行执行。
+                    if (current == head && current.ReadyNode == null) continue;
+
                     // 可取消的请求不能替其他调用方承担刷新，否则取消会连带丢失工作。
                     var sameToken = current.CancellationToken == cancellationToken;
                     if (!sameToken && current.CancellationToken.CanBeCanceled) continue;
 
                     var covered = CoversRefresh(current.Options, options);
-                    if (current == head && current.ReadyNode == null) {
-                        if (covered && (!allowFfProcess || current.AllowFfProcess)) return current.Completion.Task;
-                        continue;
-                    }
-
                     // 选项各有侧重时分别执行，避免把单条目的替换操作扩大到递归子项。
                     var canReplace = sameToken && CoversRefresh(options, current.Options);
                     if (!covered && !canReplace) continue;
