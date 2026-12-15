@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Providers;
 using MediaInfoKeeper.Patch;
@@ -21,15 +22,17 @@ namespace MediaInfoKeeper.Services {
             bool allowFfProcess) {
             if (item == null || options == null) return;
 
-            if (item is Series or Season or Episode) {
-                var name = item is Episode ? item.FileName : item.Name;
+            if (item is Series or Season or Episode or Movie) {
+                var name = item is Episode or Movie ? item.FileName : item.Name;
                 if (item is Season season) {
                     var seriesName = string.IsNullOrWhiteSpace(season.SeriesName) ? season.Series?.Name : season.SeriesName;
                     if (!string.IsNullOrWhiteSpace(seriesName)) name = $"{seriesName} {season.Name}";
                 }
 
-                Plugin.SharedLogger?.Info("刷新元数据 {0} {1} id={2} metadata={3} images={4}",
-                    item.GetType().Name, name, item.InternalId, options.MetadataRefreshMode, options.ImageRefreshMode);
+                Plugin.SharedLogger?.Info("刷新元数据 {0} {1} id={2} metadata={3}(replace={4}) images={5}(replace={6})",
+                    item.GetType().Name, name, item.InternalId,
+                    options.MetadataRefreshMode, options.ReplaceAllMetadata,
+                    options.ImageRefreshMode, options.ReplaceAllImages);
             }
             else if (item is Video or Audio) Plugin.SharedLogger?.Info("刷新元数据 {0}", item.FileName);
 
