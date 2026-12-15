@@ -22,7 +22,7 @@ namespace MediaInfoKeeper.Patch {
     /*
      * ISO 探测流程：
      * 1. IsoProbeSupport 放开 Emby 对 .iso 的 IsSupported 拦截，让 MediaProbeManager 继续走 ffprobe 探测。
-     *    .strm 在 Emby MediaSourceManager 中已经被解析成文件内容里的目标路径；这里接管的是解析后的 .iso。
+     *    .strm 在 Emby MediaSourceManager 中已经被解析成文件内容里的目标路径；原文件名为 .iso.strm 时也按 ISO 读取目标。
      * 2. IsoProbeInput 在 GetMediaInfo 前改写 MediaSource.ProbePath，不直接把 ISO 交给 ffprobe，也不使用 bluray: 或旧头部缓存。
      * 3. IsoDiscProbeInput 用可 seek 的源流打开 ISO：本地 ISO 直接 FileStream，HTTP ISO 使用 Range 流按需读取。
      * 4. DiscUtils.Udf 读取 BDMV/PLAYLIST/*.mpls，选主 playlist，按 MPLS 里的 clip 顺序定位 BDMV/STREAM/*.m2ts。
@@ -179,7 +179,8 @@ namespace MediaInfoKeeper.Patch {
         }
 
         private static void GetMediaInfoPrefix(object __instance, [HarmonyArgument(0)] object request,
-            [HarmonyArgument(1)] CancellationToken cancellationToken) {
+            [HarmonyArgument(1)] CancellationToken cancellationToken, out string __state) {
+            __state = null;
             if (__instance == null || request == null) return;
 
             try {
@@ -187,7 +188,8 @@ namespace MediaInfoKeeper.Patch {
                 if (mediaSource == null) return;
 
                 var path = ResolveMediaSourceIsoPath(mediaSource);
-                if (!IsoFfprobeRouting.LooksLikeIsoPath(path)) return;
+                if (string.IsNullOrWhiteSpace(path)) return;
+                __state = path;
 
                 // 这里不使用 bluray: 挂载式输入，也不缓存 ISO 头部；本地 ISO 和 strm/http ISO 都转换成临时 m2ts。
                 var remappedPath = IsoDiscProbeInput.PrepareProbeInput(
@@ -212,7 +214,7 @@ namespace MediaInfoKeeper.Patch {
             }
         }
 
-        private static void GetMediaInfoPostfix([HarmonyArgument(0)] object request, ref object __result) {
+        private static void GetMediaInfoPostfix([HarmonyArgument(0)] object request, string __state, ref object __result) {
             if (request == null || __result == null || mediaInfoType == null) return;
 
             var expectedTaskType = typeof(Task<>).MakeGenericType(mediaInfoType);
@@ -223,17 +225,21 @@ namespace MediaInfoKeeper.Patch {
             var genericWrapMethod = wrapMethod?.MakeGenericMethod(mediaInfoType);
             if (genericWrapMethod == null) return;
 
-            __result = genericWrapMethod.Invoke(null, new[] { __result, request });
+            __result = genericWrapMethod.Invoke(null, new[] { __result, request, __state });
         }
 
-        private static async Task<T> WrapTask<T>(Task<T> task, object request) {
+        private static async Task<T> WrapTask<T>(Task<T> task, object request, string sourcePath) {
             try {
                 var result = await task.ConfigureAwait(false);
 
                 try {
                     if (result is ModelMediaInfo mediaInfo) {
-                        ApplyBlurayPlaylistMetadata(mediaInfo, request);
-                        ApplyDolbyVisionFallback(mediaInfo, request);
+                        if (sourcePath == null && IsoFfprobeRouting.LooksLikeIsoPath(mediaInfo.Path))
+                            sourcePath = mediaInfo.Path;
+                        if (sourcePath != null) {
+                            ApplyBlurayPlaylistMetadata(mediaInfo, sourcePath);
+                            ApplyDolbyVisionFallback(mediaInfo);
+                        }
                     }
                 }
                 catch (Exception ex) {
@@ -247,12 +253,7 @@ namespace MediaInfoKeeper.Patch {
             }
         }
 
-        private static void ApplyBlurayPlaylistMetadata(ModelMediaInfo mediaInfo, object request) {
-            if (mediaInfo == null) return;
-
-            var sourcePath = GetPreferredDiscSourcePath(mediaInfo, request);
-            if (!IsoFfprobeRouting.LooksLikeIsoPath(sourcePath)) return;
-
+        private static void ApplyBlurayPlaylistMetadata(ModelMediaInfo mediaInfo, string sourcePath) {
             try {
                 using var discInfo = IsoDiscProbeInput.ReadDiscInfo(
                     sourcePath,
@@ -477,12 +478,7 @@ namespace MediaInfoKeeper.Patch {
                 .ToArray();
         }
 
-        private static void ApplyDolbyVisionFallback(ModelMediaInfo mediaInfo, object request) {
-            if (mediaInfo == null) return;
-
-            var sourcePath = GetPreferredDiscSourcePath(mediaInfo, request);
-            if (!IsoFfprobeRouting.LooksLikeIsoPath(sourcePath)) return;
-
+        private static void ApplyDolbyVisionFallback(ModelMediaInfo mediaInfo) {
             var videoStreams = (mediaInfo.MediaStreams ?? new List<MediaStream>())
                 .Where(stream => stream != null && stream.Type == MediaStreamType.Video)
                 .OrderByDescending(stream => stream.Width ?? 0)
@@ -548,16 +544,6 @@ namespace MediaInfoKeeper.Patch {
             return false;
         }
 
-        private static string GetPreferredDiscSourcePath(ModelMediaInfo mediaInfo, object request) {
-            var mediaSource = GetRequestMediaSource(request);
-            if (mediaSource != null) {
-                var requestIsoPath = ResolveMediaSourceIsoPath(mediaSource);
-                if (IsoFfprobeRouting.LooksLikeIsoPath(requestIsoPath)) return requestIsoPath;
-            }
-
-            return mediaInfo?.Path;
-        }
-
         private static void CleanupTempProbeInput(object request) {
             if (request == null || !tempProbeInputs.TryGetValue(request, out var probeInput)) return;
 
@@ -579,7 +565,14 @@ namespace MediaInfoKeeper.Patch {
             var probePath = GetStringProperty(mediaSource, "ProbePath");
             if (IsoFfprobeRouting.LooksLikeIsoPath(probePath)) return probePath;
 
-            return null;
+            // Emby 复制 MediaSourceInfo 时保留 Id，但可能丢掉 ItemId。只用原路径判定，读取解析后的目标。
+            var id = GetStringProperty(mediaSource, "Id");
+            var itemId = GetStringProperty(mediaSource, "ItemId");
+            if (string.IsNullOrEmpty(id) && string.IsNullOrEmpty(itemId)) return null;
+
+            var originalPath = Plugin.LibraryManager?.GetItemById(itemId, id)?.Path;
+            if (originalPath?.EndsWith(".iso.strm", StringComparison.OrdinalIgnoreCase) != true) return null;
+            return string.Equals(path, originalPath, StringComparison.OrdinalIgnoreCase) ? probePath : path;
         }
 
         private static object GetRequestMediaSource(object request) {
@@ -608,7 +601,7 @@ namespace MediaInfoKeeper.Patch {
         private const int RangeCacheBlockSize = 256 * 1024;
 
         public static string PrepareProbeInput(string path, Action<string> log = null) {
-            if (!IsoFfprobeRouting.LooksLikeIsoPath(path)) return path;
+            if (string.IsNullOrWhiteSpace(path)) return path;
 
             try {
                 return PrepareProbeInputAsync(path, DefaultProbeBytes, CancellationToken.None, log)
@@ -626,7 +619,7 @@ namespace MediaInfoKeeper.Patch {
             int probeBytes,
             CancellationToken cancellationToken,
             Action<string> log = null) {
-            if (!IsoFfprobeRouting.LooksLikeIsoPath(path)) return path;
+            if (string.IsNullOrWhiteSpace(path)) return path;
 
             if (probeBytes <= 0) probeBytes = DefaultProbeBytes;
 
@@ -671,7 +664,7 @@ namespace MediaInfoKeeper.Patch {
         }
 
         public static IsoDiscInfo ReadDiscInfo(string path, Action<string> log = null) {
-            if (!IsoFfprobeRouting.LooksLikeIsoPath(path)) return null;
+            if (string.IsNullOrWhiteSpace(path)) return null;
 
             try {
                 return ReadDiscInfoAsync(path, CancellationToken.None, log)
@@ -728,8 +721,6 @@ namespace MediaInfoKeeper.Patch {
         }
 
         private static bool IsHttpIsoPath(string path) {
-            if (!IsoFfprobeRouting.LooksLikeIsoPath(path)) return false;
-
             return path.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                    path.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
         }
