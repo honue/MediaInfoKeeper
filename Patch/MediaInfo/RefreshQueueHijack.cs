@@ -1,8 +1,6 @@
 using System;
 using System.Reflection;
 using HarmonyLib;
-using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Logging;
 using MediaInfoKeeper.Services;
@@ -135,21 +133,7 @@ namespace MediaInfoKeeper.Patch {
             var allowFfProcess = MetadataRefreshAllowFfProcess.HasCurrentAllowance;
             if (!ShouldTakeOverRefreshQueue(id, options, allowFfProcess)) return true;
 
-            var runner = SelectRunner(id, options);
-            if (runner == RefreshQueueHijackKind.MediaInfo)
-                _ = MediaInfoRunner.ExtractMediaInfoAsync(
-                    id,
-                    "Emby刷新队列",
-                    priority: priority,
-                    replaceQueued: dequeueIfAlreadyQueued);
-            else
-                _ = MetaDataRunner.RefreshMetaDataAsync(
-                    id,
-                    options,
-                    priority: priority,
-                    replaceQueued: dequeueIfAlreadyQueued,
-                    allowFfProcess: allowFfProcess);
-
+            ManualRefreshService.QueueRefresh(id, options, priority, dequeueIfAlreadyQueued, allowFfProcess);
             return false;
         }
 
@@ -162,41 +146,6 @@ namespace MediaInfoKeeper.Patch {
                    (configuredEnabled || allowFfProcess) &&
                    Plugin.LibraryManager != null &&
                    Plugin.ProviderManager != null;
-        }
-
-        /// <summary>
-        ///     判断当前 QueueRefresh 请求应该交给元数据 runner 还是媒体信息 runner。
-        /// </summary>
-        /// <remarks>
-        ///     只有音视频条目且刷新选项呈现插件 MediaInfo-only 的 ValidationOnly 形态时，才分流到媒体信息 runner。
-        ///     其他 ValidationOnly 请求可能是目录发现、库校验或多版本合并刷新，必须保守地交给元数据 runner。
-        /// </remarks>
-        private static RefreshQueueHijackKind SelectRunner(long itemId, MetadataRefreshOptions options) {
-            if (!IsMediaInfoRefreshOptions(options)) return RefreshQueueHijackKind.Metadata;
-
-            var item = Plugin.LibraryManager?.GetItemById(itemId);
-            return item is Video || item is Audio
-                ? RefreshQueueHijackKind.MediaInfo
-                : RefreshQueueHijackKind.Metadata;
-        }
-
-        /// <summary>
-        ///     判断刷新选项是否符合插件媒体信息提取所使用的稳定特征。
-        /// </summary>
-        private static bool IsMediaInfoRefreshOptions(MetadataRefreshOptions options) {
-            return options != null &&
-                   options.EnableRemoteContentProbe &&
-                   options.MetadataRefreshMode == MetadataRefreshMode.ValidationOnly &&
-                   !options.ReplaceAllMetadata &&
-                   options.ImageRefreshMode == MetadataRefreshMode.ValidationOnly &&
-                   !options.ReplaceAllImages &&
-                   !options.EnableThumbnailImageExtraction &&
-                   !options.EnableSubtitleDownloading;
-        }
-
-        private enum RefreshQueueHijackKind {
-            Metadata,
-            MediaInfo
         }
     }
 }

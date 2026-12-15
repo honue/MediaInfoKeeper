@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Providers;
 
@@ -66,29 +65,6 @@ namespace MediaInfoKeeper.Services {
             var refreshTask = QueueRefresh(internalId, options, cancellationToken, priority, replaceQueued,
                 allowFfProcess);
             await refreshTask.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        /// <summary>
-        ///     使用插件默认的入库元数据刷新选项刷新单个条目。
-        /// </summary>
-        /// <param name="internalId">Emby 条目内部 ID。</param>
-        /// <param name="cancellationToken">取消标记。</param>
-        public static async Task RefreshMetaDataAsync(
-            long internalId,
-            CancellationToken cancellationToken = default,
-            RefreshPriority priority = RefreshPriority.Normal,
-            bool allowFfProcess = false) {
-            var options = new MetadataRefreshOptions(new DirectoryService(Plugin.SharedLogger, Plugin.FileSystem)) {
-                EnableRemoteContentProbe = false,
-                MetadataRefreshMode = MetadataRefreshMode.FullRefresh,
-                ReplaceAllMetadata = true,
-                ImageRefreshMode = MetadataRefreshMode.FullRefresh,
-                ReplaceAllImages = true,
-                EnableThumbnailImageExtraction = Plugin.Instance?.Options?.MainPage?.PlugginEnabled ?? true,
-                EnableSubtitleDownloading = false
-            };
-            await RefreshMetaDataAsync(internalId, options, cancellationToken, priority, allowFfProcess: allowFfProcess)
-                .ConfigureAwait(false);
         }
 
         private static Task QueueRefresh(
@@ -198,7 +174,7 @@ namespace MediaInfoKeeper.Services {
                         await RefreshRecursiveFolderAsync(folder, request)
                             .ConfigureAwait(false);
                     else
-                        await RefreshItemAsync(item, request.Options, request.CancellationToken, request.AllowFfProcess)
+                        await Plugin.MetaDataService.RefreshMetaDataAsync(item, request.Options, request.CancellationToken, request.AllowFfProcess)
                             .ConfigureAwait(false);
                 }
             }
@@ -235,45 +211,7 @@ namespace MediaInfoKeeper.Services {
             }
         }
 
-        private static async Task RefreshItemAsync(
-            BaseItem item,
-            MetadataRefreshOptions options,
-            CancellationToken cancellationToken,
-            bool allowFfProcess) {
-            if (item is Series or Season or Episode) {
-                var name = item is Episode ? item.FileName : item.Name;
-                if (item is Season season) {
-                    var seriesName = string.IsNullOrWhiteSpace(season.SeriesName) ? season.Series?.Name : season.SeriesName;
-                    if (!string.IsNullOrWhiteSpace(seriesName)) name = $"{seriesName} {season.Name}";
-                }
-
-                Plugin.SharedLogger?.Info("刷新元数据 {0} {1} id={2} metadata={3} images={4}",
-                    item.GetType().Name, name, item.InternalId, options.MetadataRefreshMode, options.ImageRefreshMode);
-            }
-            else if (item is Video or Audio) Plugin.SharedLogger?.Info("刷新元数据 {0}", item.FileName);
-
-            var previousSeriesKey = (item as Series)?.PresentationUniqueKey;
-            await Plugin.MetaDataService
-                .RefreshMetaDataAsync(item, options, cancellationToken, allowFfProcess)
-                .ConfigureAwait(false);
-
-            if (item is Series series &&
-                !string.Equals(previousSeriesKey, series.PresentationUniqueKey, StringComparison.Ordinal)) {
-                // 剧识别后展示标识可能改变。按物理祖先关系找季和集，不能依赖此时已经失效的展示关联。
-                var children = Plugin.LibraryManager.GetItemList(new InternalItemsQuery {
-                    AncestorIds = new[] { series.InternalId },
-                    IncludeItemTypes = new[] { nameof(Season), nameof(Episode) },
-                    Recursive = true,
-                    GroupByPresentationUniqueKey = false
-                });
-                foreach (var child in children)
-                    if (!string.Equals(child.SeriesPresentationUniqueKey, series.PresentationUniqueKey,
-                            StringComparison.Ordinal))
-                        QueueAssociationValidation(child.InternalId);
-            }
-        }
-
-        private static void QueueAssociationValidation(long itemId) {
+        internal static void QueueAssociationValidation(long itemId) {
             lock (QueueSync) {
                 if (InFlightRefreshes.TryGetValue(itemId, out var existing)) {
                     // 不能被普通去重吞掉：当前刷新可能已使用旧剧标识，结束后必须再校验一次。
@@ -298,7 +236,7 @@ namespace MediaInfoKeeper.Services {
             var parentOptions = new MetadataRefreshOptions(request.Options) {
                 Recursive = false
             };
-            await RefreshItemAsync(folder, parentOptions, request.CancellationToken, request.AllowFfProcess)
+            await Plugin.MetaDataService.RefreshMetaDataAsync(folder, parentOptions, request.CancellationToken, request.AllowFfProcess)
                 .ConfigureAwait(false);
 
             foreach (var child in folder.GetRecursiveChildren()) {
