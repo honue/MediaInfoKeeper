@@ -122,6 +122,16 @@ namespace MediaInfoKeeper.Patch {
             });
 
             registrations.Add(new PatchRegistration {
+                Name = nameof(ParallelEpisodeRefresh),
+                Initialize = _ => ParallelEpisodeRefresh.Initialize(logger),
+                Configure = options => ParallelEpisodeRefresh.Enabled =
+                    IsPluginEnabled(options) && options.Enhance.TakeOverRefreshQueue,
+                IsEnabled = options => IsPluginEnabled(options) && options.Enhance.TakeOverRefreshQueue,
+                IsReady = () => ParallelEpisodeRefresh.IsReady,
+                Notes = () => "在原生递归中并发刷新同一季的分集"
+            });
+
+            registrations.Add(new PatchRegistration {
                 Name = "MetadataRefreshAllowFfProcess",
                 Initialize = _ => MetadataRefreshAllowFfProcess.Initialize(logger, true),
                 Configure = options => MetadataRefreshAllowFfProcess.Configure(
