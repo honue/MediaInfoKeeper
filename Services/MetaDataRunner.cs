@@ -26,6 +26,8 @@ namespace MediaInfoKeeper.Services {
         private static readonly HashSet<RefreshRequest> RunningRoots = new();
         private static readonly AsyncLocal<RefreshRequest> Current = new();
 
+        internal static long? CurrentRootId => Current.Value?.InternalId;
+
         private static int maxConcurrentCount = 3;
         private static int activeCount;
         private static int waitingCount;

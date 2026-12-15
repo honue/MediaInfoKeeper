@@ -2,7 +2,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
-using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Providers;
 using MediaInfoKeeper.Patch;
@@ -22,19 +21,7 @@ namespace MediaInfoKeeper.Services {
             bool allowFfProcess) {
             if (item == null || options == null) return;
 
-            if (item is Folder or Episode or Movie) {
-                var name = item is Episode or Movie ? item.FileName : item.Name;
-                if (item is Season season) {
-                    var seriesName = string.IsNullOrWhiteSpace(season.SeriesName) ? season.Series?.Name : season.SeriesName;
-                    if (!string.IsNullOrWhiteSpace(seriesName)) name = $"{seriesName} {season.Name}";
-                }
-
-                Plugin.SharedLogger?.Info("刷新元数据 {0} {1} id={2} metadata={3}(replace={4}) images={5}(replace={6})",
-                    item.GetType().Name, name, item.InternalId,
-                    options.MetadataRefreshMode, options.ReplaceAllMetadata,
-                    options.ImageRefreshMode, options.ReplaceAllImages);
-            }
-            else if (item is Video or Audio) Plugin.SharedLogger?.Info("刷新元数据 {0}", item.FileName);
+            LogRefresh(item, options);
 
             if (allowFfProcess) {
                 using (FfProcessGuard.Allow()) {
@@ -49,6 +36,25 @@ namespace MediaInfoKeeper.Services {
             await providerManager
                 .RefreshFullItem(item, options, cancellationToken)
                 .ConfigureAwait(false);
+        }
+
+        internal static void LogRefresh(BaseItem item, MetadataRefreshOptions options) {
+            if (item is Folder or Video or Audio) {
+                var name = item is Video or Audio ? item.FileName : item.Name;
+                if (item is Season season) {
+                    var seriesName = string.IsNullOrWhiteSpace(season.SeriesName) ? season.Series?.Name : season.SeriesName;
+                    if (!string.IsNullOrWhiteSpace(seriesName)) name = $"{seriesName} {season.Name}";
+                }
+
+                var type = item.GetType().Name;
+                if (options.MetadataRefreshMode != MetadataRefreshMode.Default &&
+                    options.ImageRefreshMode != MetadataRefreshMode.Default)
+                    Plugin.SharedLogger?.Info("刷新元数据 {0} {1}", type, name);
+                Plugin.SharedLogger?.Debug("刷新元数据 {0} {1} id={2} metadata={3}(replace={4}) images={5}(replace={6})",
+                    type, name, item.InternalId,
+                    options.MetadataRefreshMode, options.ReplaceAllMetadata,
+                    options.ImageRefreshMode, options.ReplaceAllImages);
+            }
         }
     }
 }

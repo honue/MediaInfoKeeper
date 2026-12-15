@@ -60,6 +60,11 @@ namespace MediaInfoKeeper.Patch {
         private static bool Prefix(BaseItem __instance, BaseItem[] __0, MetadataRefreshOptions __1, BaseItem[] __2,
             LibraryOptions __3, bool __4, Dictionary<long, bool> __5, IProgress<double> __6, CancellationToken __7,
             ref Task<ItemUpdateType> __result) {
+            // 原生刷新子项后才进入其递归方法。根请求已记录，分集并发包装也不能重复记录季。
+            if (Enabled && __6 is not IgnoreProgress && MetaDataRunner.CurrentRootId is long rootId &&
+                __instance.InternalId != rootId && __1.RefreshItem(__instance))
+                MetaDataService.LogRefresh(__instance, __1);
+
             // 单项调用直接进入原生循环。重新识别与路径受限的请求保留原生共享状态和过滤语义。
             if (!Enabled || !IsReady || __instance is not Season || __0.Length <= 1 ||
                 __1.SearchResult != null || __1.RefreshPaths?.Length > 0 ||
