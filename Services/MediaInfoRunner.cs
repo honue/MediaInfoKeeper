@@ -43,11 +43,14 @@ namespace MediaInfoKeeper.Services {
         ///     获取媒体信息提取 runner 的实时队列状态。
         /// </summary>
         public static QueueStats GetQueueStats() {
-            return new QueueStats {
-                Waiting = Math.Max(0, Volatile.Read(ref waitingCount)),
-                Running = Math.Max(0, Volatile.Read(ref activeCount)),
-                MaxConcurrent = GetMaxConcurrent()
-            };
+            lock (QueueSync) {
+                return new QueueStats {
+                    Waiting = waitingCount,
+                    Running = activeCount,
+                    Total = InFlightExtractions.Count,
+                    MaxConcurrent = GetMaxConcurrent()
+                };
+            }
         }
 
         /// <summary>
@@ -259,14 +262,14 @@ namespace MediaInfoKeeper.Services {
             /// <summary>已进入 runner 但尚未获取并发槽的任务数。</summary>
             public int Waiting { get; set; }
 
-            /// <summary>已获取并发槽并正在执行的任务数。</summary>
+            /// <summary>已占用的并发槽数。</summary>
             public int Running { get; set; }
 
             /// <summary>当前配置允许的最大并发数。</summary>
             public int MaxConcurrent { get; set; }
 
             /// <summary>尚未完成的任务总数。</summary>
-            public int Total => Waiting + Running;
+            public int Total { get; init; }
         }
 
         private sealed class ExtractionRequest {

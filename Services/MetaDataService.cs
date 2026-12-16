@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Providers;
 using MediaInfoKeeper.Patch;
@@ -39,7 +40,7 @@ namespace MediaInfoKeeper.Services {
         }
 
         internal static void LogRefresh(BaseItem item, MetadataRefreshOptions options) {
-            if (item is Folder or Video or Audio) {
+            if (item is Movie or Series or Season or Episode or Audio or Book) {
                 var name = item is Video or Audio ? item.FileName : item.Name;
                 if (item is Season season) {
                     var seriesName = string.IsNullOrWhiteSpace(season.SeriesName) ? season.Series?.Name : season.SeriesName;

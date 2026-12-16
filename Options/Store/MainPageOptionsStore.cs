@@ -30,8 +30,8 @@ namespace MediaInfoKeeper.Options.Store {
 
             return new StatusItem(
                 "刷新队列",
-                $"提取媒体信息：{mediaInfoStats.Total} / {mediaInfoStats.MaxConcurrent}\n" +
-                $"刷新媒体元数据：{metadataStats.Total} / {metadataStats.MaxConcurrent}",
+                $"提取媒体信息：{mediaInfoStats.Total} / {mediaInfoStats.Running} / {mediaInfoStats.MaxConcurrent}\n" +
+                $"刷新媒体元数据：{metadataStats.Total} / {metadataStats.Running} / {metadataStats.MaxConcurrent}",
                 metadataStats.Running != 0 || mediaInfoStats.Running != 0
                     ? ItemStatus.InProgress
                     : ItemStatus.Succeeded);
