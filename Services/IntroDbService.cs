@@ -93,7 +93,8 @@ namespace MediaInfoKeeper.Services {
                     CreditsStartTicks = creditsStartTicks
                 };
                 PluginDiskCache.SetJson(MarkerCacheScope, identity.CacheKey, result, JsonOptions);
-                LogHit(detail, result);
+                IntroDbMarkerSource.LogHit("IntroDB", detail, result.IntroStartTicks, result.IntroEndTicks,
+                    result.CreditsStartTicks);
                 return result;
             }
             catch (OperationCanceledException) {
@@ -358,19 +359,6 @@ namespace MediaInfoKeeper.Services {
         private static void InvalidateMarkerCache(EpisodeIdentity identity, Episode episode) {
             PluginDiskCache.Remove(MarkerCacheScope, identity.CacheKey, ".json");
             Plugin.SharedLogger?.Debug("IntroDB 查询缓存已失效: {0}", FormatItemForLog(episode));
-        }
-
-        private static void LogHit(string detail, MarkerLookupResult result) {
-            Plugin.SharedLogger?.Info(
-                "IntroDB 命中: {0} intro={1}-{2}, creditsStart={3}",
-                detail,
-                FormatTicks(result.IntroStartTicks),
-                FormatTicks(result.IntroEndTicks),
-                FormatTicks(result.CreditsStartTicks));
-        }
-
-        private static string FormatTicks(long? ticks) {
-            return ticks.HasValue ? new TimeSpan(ticks.Value).ToString(@"hh\:mm\:ss\.fff") : "<none>";
         }
 
         private static MarkerLookupResult NotFound(string reason) {

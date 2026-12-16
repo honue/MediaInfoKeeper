@@ -17,6 +17,22 @@ namespace MediaInfoKeeper.Options.View {
         }
     }
 
+    internal sealed class TodbDialogView : MainPageTaskDialogView<MetaDataOptions.TodbEditorOptions> {
+        private readonly MetaDataOptions owner;
+
+        public TodbDialogView(string pluginId, MetaDataOptions owner)
+            : base(pluginId,
+                owner?.ScrapersEditor?.Todb ?? new MetaDataOptions.TodbEditorOptions(),
+                MetaDataOptions.TodbEditorOptions.ScraperName) {
+            this.owner = owner;
+        }
+
+        public override async Task OnOkCommand(string providerId, string commandId, string data) {
+            await base.OnOkCommand(providerId, commandId, data).ConfigureAwait(false);
+            if (owner?.ScrapersEditor != null) owner.ScrapersEditor.Todb = Options;
+        }
+    }
+
     internal sealed class IntroDbDialogView : MainPageTaskDialogView<MetaDataOptions.IntroDbEditorOptions> {
         private readonly MetaDataOptions owner;
 

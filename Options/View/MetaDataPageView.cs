@@ -9,6 +9,7 @@ namespace MediaInfoKeeper.Options.View {
     internal class MetaDataPageView : PluginPageView {
         private const string TheIntroDbDialogCommandId = "metadata.scraper.theIntroDb";
         private const string IntroDbDialogCommandId = "metadata.scraper.introDb";
+        private const string TodbDialogCommandId = "metadata.scraper.todb";
         private const string DanmuDialogCommandId = "metadata.scraper.danmu";
         private readonly MetaDataOptionsStore store;
 
@@ -26,6 +27,9 @@ namespace MediaInfoKeeper.Options.View {
 
             if (string.Equals(commandId, IntroDbDialogCommandId, StringComparison.Ordinal))
                 return Task.FromResult<IPluginUIView>(new IntroDbDialogView(PluginId, Options));
+
+            if (string.Equals(commandId, TodbDialogCommandId, StringComparison.Ordinal))
+                return Task.FromResult<IPluginUIView>(new TodbDialogView(PluginId, Options));
 
             if (string.Equals(commandId, DanmuDialogCommandId, StringComparison.Ordinal))
                 return Task.FromResult<IPluginUIView>(new DanmuDialogView(PluginId, Options));
