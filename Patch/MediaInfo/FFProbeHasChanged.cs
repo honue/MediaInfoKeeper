@@ -99,9 +99,11 @@ namespace MediaInfoKeeper.Patch {
         }
 
         [HarmonyPrefix]
-        private static bool HasChangedPrefix([HarmonyArgument(0)] BaseMetadataResult itemResult, ref bool __result) {
-            var itemPath = itemResult?.BaseItem?.Path ?? itemResult?.BaseItem?.FileName;
-            if (!isEnabled || !FfProcessGuard.HasExplicitAllowance() || !LibraryService.IsFileShortcut(itemPath)) return true;
+        private static bool HasChangedPrefix([HarmonyArgument(0)] BaseMetadataResult itemResult,
+            [HarmonyArgument(2)] MetadataRefreshOptions options, ref bool __result) {
+            var item = itemResult?.BaseItem;
+            if (!isEnabled || item == null || !LibraryService.IsFileShortcut(item.Path ?? item.FileName) ||
+                !FfProcessGuard.CanProbeShortcut(item.InternalId, options?.EnableRemoteContentProbe)) return true;
 
             __result = true;
             return false;

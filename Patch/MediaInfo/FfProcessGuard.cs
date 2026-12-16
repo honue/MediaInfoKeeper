@@ -119,6 +119,16 @@ namespace MediaInfoKeeper.Patch {
             return FindAllowedScope() != null;
         }
 
+        // CanRefresh 没有刷新选项，只使用当前条目的探测权限，避免继承父级设置。
+        internal static bool CanProbeShortcut(long itemId, bool? enableRemoteContentProbe = null) {
+            if (enableRemoteContentProbe.HasValue)
+                return enableRemoteContentProbe.Value && HasExplicitAllowance();
+
+            var context = CurrentScope.Value?.Handle?.Context;
+            return context != null && context.ItemInternalId == itemId &&
+                   context.AllowFfProcess && context.EnableRemoteContentProbe;
+        }
+
         public static bool HasActiveItemProbe() {
             return FindScopeWithItemContext() != null;
         }
@@ -551,6 +561,7 @@ namespace MediaInfoKeeper.Patch {
             public string ItemPath { get; set; }
             public bool IsShortcut { get; set; }
             public bool AllowFfProcess { get; set; }
+            public bool EnableRemoteContentProbe { get; set; }
             public bool WasFfProcessCalled { get; set; }
         }
 

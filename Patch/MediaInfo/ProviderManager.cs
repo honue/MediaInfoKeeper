@@ -196,7 +196,8 @@ namespace MediaInfoKeeper.Patch {
             return FfProcessGuard.BeginAllow(new FfProcessGuard.AllowanceContext {
                 ItemInternalId = item.InternalId,
                 ItemPath = itemPath,
-                AllowFfProcess = allowFfProcess
+                AllowFfProcess = allowFfProcess,
+                EnableRemoteContentProbe = options?.EnableRemoteContentProbe == true
             });
         }
 

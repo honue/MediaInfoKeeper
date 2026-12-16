@@ -107,9 +107,10 @@ namespace MediaInfoKeeper.Patch {
             }
         }
 
-        private static bool ShouldIgnore(BaseItem item) {
+        private static bool ShouldIgnore(BaseItem item, MetadataRefreshOptions options = null) {
             if (!isEnabled || item == null || item.InternalId == 0 || !item.IsFileProtocol ||
-                !LibraryService.IsFileShortcut(item.Path) || FfProcessGuard.HasExplicitAllowance()) return false;
+                !LibraryService.IsFileShortcut(item.Path) ||
+                FfProcessGuard.CanProbeShortcut(item.InternalId, options?.EnableRemoteContentProbe)) return false;
 
             // 外挂音轨不能代替主媒体信息；没有主流的条目仍走原生首次提取流程。
             return item.GetMediaStreams().Any(stream => stream != null && !stream.IsExternal &&
@@ -126,7 +127,7 @@ namespace MediaInfoKeeper.Patch {
         private static void RefreshPrefix([HarmonyArgument(0)] BaseItem item,
             [HarmonyArgument(1)] MetadataRefreshOptions options, out RefreshState __state) {
             __state = null;
-            if (!ShouldIgnore(item) || options?.DirectoryService == null) return;
+            if (options?.DirectoryService == null || !ShouldIgnore(item, options)) return;
             __state = new RefreshState { OriginalDateModified = item.DateModified };
             try {
                 var file = options.DirectoryService.GetFile(item.Path);
