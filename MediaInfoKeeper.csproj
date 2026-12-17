@@ -5,8 +5,8 @@
         <PackageTags>emby;plugin;pms;media;server;</PackageTags>
         <BaseOutputPath>Build\bin\</BaseOutputPath>
         <Version>1.7.6</Version>
-        <AssemblyVersion>1.7.6.4</AssemblyVersion>
-        <FileVersion>1.7.6.4</FileVersion>
+        <AssemblyVersion>1.7.6.5</AssemblyVersion>
+        <FileVersion>1.7.6.5</FileVersion>
         <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
         <TokenizerBundle Condition="'$(TokenizerBundle)' == ''">full</TokenizerBundle>
     </PropertyGroup>
