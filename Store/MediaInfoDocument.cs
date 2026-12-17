@@ -42,12 +42,12 @@ namespace MediaInfoKeeper.Store {
         }
 
         public static string GetMediaInfoJsonPath(BaseItem item) {
-            return BuildSidecarPath(item, MediaInfoFileExtension);
+            return GetMediaInfoJsonPath(item, Plugin.Instance.Options.MediaInfo.MediaInfoJsonRootFolder);
         }
 
-        private static string BuildSidecarPath(BaseItem item, string extension) {
-            var jsonRootFolder = Plugin.Instance.Options.MediaInfo.MediaInfoJsonRootFolder?.Trim();
-            var fileName = item.FileNameWithoutExtension + extension;
+        internal static string GetMediaInfoJsonPath(BaseItem item, string jsonRootFolder) {
+            jsonRootFolder = jsonRootFolder?.Trim();
+            var fileName = item.FileNameWithoutExtension + MediaInfoFileExtension;
 
             if (string.IsNullOrWhiteSpace(jsonRootFolder)) return Path.Combine(item.ContainingFolderPath, fileName);
 
@@ -184,27 +184,28 @@ namespace MediaInfoKeeper.Store {
         }
 
         public static void DeleteMediaInfoJson(BaseItem item, IDirectoryService directoryService, string source) {
-            DeleteSidecar(item, directoryService, GetMediaInfoJsonPath(item), "JSON", source);
+            DeleteMediaInfoJson(GetMediaInfoJsonPath(item), source, directoryService);
         }
 
-        private static void DeleteSidecar(BaseItem item, IDirectoryService directoryService, string path, string label,
-            string source) {
+        internal static void DeleteMediaInfoJson(string path, string source, IDirectoryService directoryService = null) {
             var logger = Plugin.SharedLogger;
             var fileSystem = Plugin.FileSystem;
-            var file = directoryService.GetFile(path);
-
-            if (file?.Exists is not true) {
-                logger?.Info($"MediaInfoKeeper {source} 未找到{label}: {item.FileName ?? item.Path} {path}");
-                return;
-            }
-
             try {
-                logger?.Info($"MediaInfoKeeper {source} 尝试删除{label}: {item.FileName ?? item.Path} {path}");
+                // 批量清理时直接检查目标文件，避免为每一集枚举整个 JSON 目录。
+                var exists = directoryService == null
+                    ? fileSystem.FileExists(path)
+                    : directoryService.GetFile(path)?.Exists == true;
+                if (!exists) {
+                    logger?.Debug($"MediaInfoKeeper {source} 未找到JSON: {path}");
+                    return;
+                }
+
+                logger?.Info($"MediaInfoKeeper {source} 尝试删除JSON: {path}");
                 fileSystem.DeleteFile(path);
             }
-            catch (Exception e) {
-                logger?.Error(e.Message);
-                logger?.Debug(e.StackTrace);
+            catch (Exception ex) {
+                logger?.Error("删除媒体信息 JSON 失败: {0}, {1}", path, ex.Message);
+                logger?.Debug(ex.StackTrace);
             }
         }
     }

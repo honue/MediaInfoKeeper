@@ -435,10 +435,10 @@ namespace MediaInfoKeeper.Patch {
 
             registrations.Add(new PatchRegistration {
                 Name = "DeepDelete",
-                Initialize = options => DeepDelete.Initialize(logger, options.Enhance.EnableDeepDelete),
-                Configure = options =>
-                    DeepDelete.Configure(IsPluginEnabled(options) && options.Enhance.EnableDeepDelete),
-                IsEnabled = options => IsPluginEnabled(options) && options.Enhance.EnableDeepDelete,
+                Initialize = options => DeepDelete.Initialize(logger, options),
+                Configure = DeepDelete.Configure,
+                IsEnabled = options => IsPluginEnabled(options) &&
+                    (options.Enhance.EnableDeepDelete || options.MediaInfo?.DeleteMediaInfoJsonOnRemove == true),
                 IsReady = () => DeepDelete.IsReady
             });
 
