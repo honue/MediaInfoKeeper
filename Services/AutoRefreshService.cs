@@ -58,7 +58,7 @@ namespace MediaInfoKeeper.Services {
         private async Task ProcessAddedItemAsync(BaseItem item, Task dependency, bool tracked) {
             var itemId = item.InternalId;
             try {
-                bool refreshMetadata, scanIntro, scanFavoriteIntro;
+                bool refreshMetadata, scanIntro, scanFavoriteIntro, generateThumbnails;
                 await itemAddedSemaphore.WaitAsync().ConfigureAwait(false);
                 try {
                     if (!plugin.PlugginEnabled) return;
@@ -72,6 +72,9 @@ namespace MediaInfoKeeper.Services {
                     refreshMetadata = Plugin.LibraryService.IsLibraryScopeMatch(
                         libraryScopeKeys,
                         itemAddedOptions?.ItemAddedRefreshMetadataLibraries);
+                    generateThumbnails = item is Video && Plugin.LibraryService.IsLibraryScopeMatch(
+                        libraryScopeKeys,
+                        itemAddedOptions?.ItemAddedThumbnailLibraries);
                     scanIntro = item is Episode && Plugin.LibraryService.IsLibraryScopeMatch(
                         libraryScopeKeys,
                         itemAddedOptions?.ItemAddedIntroScanLibraries);
@@ -99,6 +102,14 @@ namespace MediaInfoKeeper.Services {
                         NotifyFavorites(episode, scanFavoriteIntro);
                     if (scanIntro)
                         _ = IntroScanRunner.ScanEpisodeAsync(episode, "入库片头扫描", priority: RefreshPriority.High);
+                }
+
+                // 刷新或提取可能更新了条目，使用最新的视频信息提交后台任务。
+                if (generateThumbnails && plugin.PlugginEnabled &&
+                    Plugin.LibraryManager.GetItemById(itemId) is Video video && video.SupportsThumbnails) {
+                    var result = ThumbnailService.Submit(new List<Video> { video }, ThumbnailService.Trigger.ItemAdded);
+                    if (result.Queued == 0 && result.Failed == 0)
+                        plugin.Logger.Debug($"入库缩略图无需生成或已排队，跳过 {video.FileName}");
                 }
             }
             catch (Exception ex) {
@@ -141,7 +152,8 @@ namespace MediaInfoKeeper.Services {
                 ReplaceAllMetadata = true,
                 ImageRefreshMode = MetadataRefreshMode.FullRefresh,
                 ReplaceAllImages = true,
-                EnableThumbnailImageExtraction = Plugin.Instance?.Options?.MainPage?.PlugginEnabled ?? true,
+                // 入库预览图只由自动化选项提交，避免元数据刷新按 Emby 媒体库设置另行抽帧。
+                EnableThumbnailImageExtraction = false,
                 EnableSubtitleDownloading = false
             };
             // 父剧识别后先更新季关联，避免季排在整批待识别的剧和分集后面。

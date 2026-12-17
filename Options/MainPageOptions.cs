@@ -25,7 +25,7 @@ namespace MediaInfoKeeper.Options {
 
         public override string EditorDescription => string.Empty;
 
-        [Description("新媒体入库时，可设置是否自动提取媒体信息、刷新元数据或扫描片头片尾。")]
+        [Description("新媒体入库时，可设置是否自动提取媒体信息、刷新元数据、扫描片头片尾或生成缩略图。")]
         public GenericItemList ItemAddedTaskEntries { get; set; } = new();
 
         public GenericItemList ScheduledTaskEntries { get; set; } = new();
@@ -234,6 +234,12 @@ namespace MediaInfoKeeper.Options {
             [EditMultilSelect]
             [SelectItemsSource(nameof(LibraryList))]
             public string ItemAddedIntroScanLibraries { get; set; } = string.Empty;
+
+            [DisplayName("入库生成缩略图")]
+            [Description("仅为所选媒体库的新视频生成缩略图，留空关闭。生成参数见「媒体信息」中的「视频缩略图」。")]
+            [EditMultilSelect]
+            [SelectItemsSource(nameof(LibraryList))]
+            public string ItemAddedThumbnailLibraries { get; set; } = string.Empty;
         }
 
         public class RefreshRecentMetadataTaskEditorOptions : EditableOptionsBase {

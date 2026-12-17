@@ -8,7 +8,7 @@ namespace MediaInfoKeeper.Options.View {
         public ItemAddedTaskDialogView(string pluginId, MainPageOptions owner)
             : base(pluginId,
                 owner?.ItemAddedTaskEditor ?? new MainPageOptions.ItemAddedTaskEditorOptions(),
-                "入库处理") {
+                "媒体入库自动化") {
             this.owner = owner;
         }
 

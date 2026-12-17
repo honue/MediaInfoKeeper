@@ -23,6 +23,7 @@ namespace MediaInfoKeeper.Services {
 
         private static readonly Dictionary<long, ExtractionRequest> InFlightExtractions = new();
 
+        private static int thumbnailCount;
         private static int maxConcurrentCount = 1;
         private static int activeCount;
         private static int waitingCount;
@@ -46,8 +47,8 @@ namespace MediaInfoKeeper.Services {
             lock (QueueSync) {
                 return new QueueStats {
                     Waiting = waitingCount,
-                    Running = activeCount,
-                    Total = InFlightExtractions.Count,
+                    Running = InFlightExtractions.Count + thumbnailCount - waitingCount,
+                    Total = InFlightExtractions.Count + thumbnailCount,
                     MaxConcurrent = GetMaxConcurrent()
                 };
             }
@@ -95,6 +96,22 @@ namespace MediaInfoKeeper.Services {
 
             return extractionTask == null ||
                    await extractionTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        // 与提取共用工作线程和低优先级队列，按视频去重由缩略图入口负责。
+        internal static Task<bool> QueueThumbnailAsync(Func<Task<bool>> generate, CancellationToken token) {
+            var request = new ExtractionRequest {
+                GenerateThumbnail = generate,
+                CancellationToken = token,
+                Completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
+            };
+            lock (QueueSync) {
+                LowExtractionQueue.Enqueue(request);
+                thumbnailCount++;
+                waitingCount++;
+                StartWorkersInsideLock();
+            }
+            return request.Completion.Task;
         }
 
         private static Task<bool> QueueExtraction(
@@ -186,7 +203,26 @@ namespace MediaInfoKeeper.Services {
                     request = TakeNextRequestInsideLock();
                 }
 
-                await ProcessExtractionAsync(request).ConfigureAwait(false);
+                if (request.GenerateThumbnail == null) {
+                    await ProcessExtractionAsync(request).ConfigureAwait(false);
+                    continue;
+                }
+
+                try {
+                    request.CancellationToken.ThrowIfCancellationRequested();
+                    request.Completion.TrySetResult(await request.GenerateThumbnail().ConfigureAwait(false));
+                }
+                catch (OperationCanceledException ex) {
+                    request.Completion.TrySetCanceled(ex.CancellationToken);
+                }
+                catch (Exception ex) {
+                    request.Completion.TrySetException(ex);
+                }
+                finally {
+                    lock (QueueSync) {
+                        thumbnailCount--;
+                    }
+                }
             }
         }
 
@@ -273,6 +309,8 @@ namespace MediaInfoKeeper.Services {
         }
 
         private sealed class ExtractionRequest {
+            public Func<Task<bool>> GenerateThumbnail { get; init; }
+
             public long InternalId { get; set; }
 
             public string Source { get; set; }

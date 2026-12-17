@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using Emby.Web.GenericEdit;
 using Emby.Web.GenericEdit.Editors;
 using MediaBrowser.Common.Configuration;
@@ -36,10 +37,31 @@ namespace MediaInfoKeeper.Options {
         public int ExtractMediaInfoAttemptCount { get; set; } = 3;
 
         [DisplayName("提取任务并发数")]
-        [Description("设置媒体信息提取的最大并发数，修改后重启生效，默认 1。")]
+        [Description("媒体信息提取和缩略图生成共用此并发上限，默认 1。")]
         [MinValue(1)]
         [MaxValue(20)]
         public int MaxConcurrentCount { get; set; } = 1;
+
+        public enum ThumbnailModeOption {
+            [Description("仅章节图")] Chapters,
+            [Description("视频预览（BIF）")] Bif
+        }
+
+        [DisplayName("生成模式")]
+        [Description("BIF 用于进度条预览，也可为章节提供图片。仅章节图按已有章节抽帧，无章节时跳过。")]
+        public ThumbnailModeOption ThumbnailMode { get; set; } = ThumbnailModeOption.Chapters;
+
+        [VisibleCondition(nameof(ThumbnailMode), ValueCondition.IsEqual, nameof(ThumbnailModeOption.Bif))]
+        [DisplayName("抽帧间隔（秒）")]
+        [Description("可设为 1 至 300 秒。间隔越短，预览越精细，占用空间越大。")]
+        [MinValue(1)]
+        [MaxValue(300)]
+        public int ThumbnailIntervalSeconds { get; set; } = 10;
+
+        [VisibleCondition(nameof(ThumbnailMode), ValueCondition.IsEqual, nameof(ThumbnailModeOption.Bif))]
+        [DisplayName("保存到媒体文件夹")]
+        [Description("开启后将 BIF 保存到视频或 STRM 文件旁，关闭时保存到 Emby 元数据目录。")]
+        public bool SaveLocalThumbnailSets { get; set; } = false;
 
         public void Initialize() {
         }
@@ -49,9 +71,15 @@ namespace MediaInfoKeeper.Options {
             var root = container.EditorRoot;
             if (root?.EditorItems == null || root.EditorItems.Length == 0) return container;
 
+            static bool IsThumbnailSetting(EditorBase item) =>
+                (item.Name ?? item.Id) is nameof(ThumbnailMode) or nameof(ThumbnailIntervalSeconds) or nameof(SaveLocalThumbnailSets);
+
             root.EditorItems = new EditorBase[] {
-                new EditorGroup("媒体信息", root.EditorItems, "group1", root.Id, null) {
-                    Description = "插件会持续监听 .strm 文件内容变更，并阻止 Emby 系统 ffprobe/ffmpeg 运行；仅在插件内部需要提取媒体信息时按需放行。"
+                new EditorGroup("媒体信息提取", root.EditorItems.Where(item => !IsThumbnailSetting(item)).ToArray(), "group1", root.Id, null) {
+                    Description = "插件会持续监听 .strm 文件内容变更，并阻止 Emby 系统 ffprobe/ffmpeg 运行；插件提取媒体信息或生成缩略图时按需放行。"
+                },
+                new EditorGroup("视频缩略图", root.EditorItems.Where(IsThumbnailSetting).ToArray(), "group2", root.Id, null) {
+                    Description = "右键生成和入库自动生成共用以下设置。已有 BIF 会直接复用，不会重新抽帧或迁移文件。"
                 }
             };
 

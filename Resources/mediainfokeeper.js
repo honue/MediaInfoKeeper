@@ -162,14 +162,14 @@ define(['connectionManager', 'globalize', 'loading', 'toast', 'confirm'], functi
             // 提示在点击后立即显示，此时后台还没开始，所以只在提交失败（如找不到生成器）时才显示失败数
             if (locale === 'zh-cn') {
                 const failedText = normalized.failed > 0 ? `，提交失败 ${normalized.failed} 个` : '';
-                return `已提交 ${normalized.succeeded} 个，跳过 ${normalized.skipped} 个（已有或正在生成）${failedText}。后台生成中，请看日志`;
+                return `已提交 ${normalized.succeeded} 个，跳过 ${normalized.skipped} 个（无需生成或已排队）${failedText}。详情请看日志`;
             }
             if (['zh-hk', 'zh-tw'].includes(locale)) {
                 const failedText = normalized.failed > 0 ? `，提交失敗 ${normalized.failed} 個` : '';
-                return `已提交 ${normalized.succeeded} 個，跳過 ${normalized.skipped} 個（已有或正在生成）${failedText}。後台生成中，請看日誌`;
+                return `已提交 ${normalized.succeeded} 個，跳過 ${normalized.skipped} 個（無需生成或已排隊）${failedText}。詳情請看日誌`;
             }
             const failedText = normalized.failed > 0 ? `, ${normalized.failed} failed to submit` : '';
-            return `Submitted ${normalized.succeeded}, skipped ${normalized.skipped} (existing or in progress)${failedText}. Generating in background, check server logs`;
+            return `Submitted ${normalized.succeeded}, skipped ${normalized.skipped} (not needed or already queued)${failedText}. See server logs for details`;
         }
 
         if (locale === 'zh-cn') {
