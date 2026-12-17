@@ -542,10 +542,10 @@ namespace MediaInfoKeeper.Patch {
 
             registrations.Add(new PatchRegistration {
                 Name = "EnforceLibraryOrder",
-                Initialize = options => EnforceLibraryOrder.Initialize(logger, options.Enhance.EnforceLibraryOrder),
+                Initialize = options => EnforceLibraryOrder.Initialize(logger, options.Library.EnforceLibraryOrder),
                 Configure = options =>
-                    EnforceLibraryOrder.Configure(IsPluginEnabled(options) && options.Enhance.EnforceLibraryOrder),
-                IsEnabled = options => IsPluginEnabled(options) && options.Enhance.EnforceLibraryOrder,
+                    EnforceLibraryOrder.Configure(IsPluginEnabled(options) && options.Library.EnforceLibraryOrder),
+                IsEnabled = options => IsPluginEnabled(options) && options.Library.EnforceLibraryOrder,
                 IsReady = () => EnforceLibraryOrder.IsReady
             });
 
@@ -570,18 +570,6 @@ namespace MediaInfoKeeper.Patch {
                 },
                 IsReady = () => MergeMultiVersion.IsReady,
                 IsWaiting = () => false
-            });
-
-            registrations.Add(new PatchRegistration {
-                Name = "LibrayProviderSettings",
-                Initialize = options => LibrayProviderSettings.Initialize(
-                    logger,
-                    options.Enhance.EnableLibrayProviderSettings),
-                Configure = options => LibrayProviderSettings.Configure(
-                    IsPluginEnabled(options) && options.Enhance.EnableLibrayProviderSettings),
-                IsEnabled = options => IsPluginEnabled(options) && options.Enhance.EnableLibrayProviderSettings,
-                IsReady = () => LibrayProviderSettings.IsReady,
-                Notes = () => "prefer TheMovieDb defaults"
             });
 
             registrations.Add(new PatchRegistration {
@@ -653,6 +641,7 @@ namespace MediaInfoKeeper.Patch {
             safe.IntroSkip ??= new IntroSkipOptions();
             safe.GetNetWorkOptions();
             safe.Enhance ??= new EnhanceOptions();
+            safe.Library ??= new LibrarySettings();
             safe.MetaData ??= new MetaDataOptions();
 #if DEBUG
             safe.Debug ??= new DebugOptions();

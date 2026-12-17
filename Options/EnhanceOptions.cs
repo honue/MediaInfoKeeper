@@ -188,14 +188,6 @@ namespace MediaInfoKeeper.Options {
         [Description("阻止 Emby 自动创建 BoxSets 合集库，并在用户视图中过滤该入口。")]
         public bool NoBoxsetsAutoCreation { get; set; } = false;
 
-        [DisplayName("统一媒体库顺序")]
-        [Description("让所有用户的媒体库顺序跟随首个管理员的 OrderedViews 配置。")]
-        public bool EnforceLibraryOrder { get; set; } = false;
-
-        [DisplayName("优化新建媒体库默认设置")]
-        [Description("调整新建媒体库默认设置：TMDB 优先且独占启用，图片保存到媒体文件夹，字幕下载器默认关闭，章节自动生成默认关闭，语言地区默认中国中文。")]
-        public bool EnableLibrayProviderSettings { get; set; } = true;
-
         [DisplayName("自动合并多版本")]
         [Description("开启后自动合并相同电影/电视剧的多个版本，支持跨库操作。\n\n保存后会自动为所有电视剧库开启 Emby 的自动剧集分组。")]
         public bool MergeMultiVersion { get; set; } = false;
@@ -318,9 +310,7 @@ namespace MediaInfoKeeper.Options {
                 nameof(EnableSeriesTotalEpisodeCount),
                 nameof(EnablePlaybackMediaSourceName),
                 nameof(EnableIntroMarkerCards),
-                nameof(NoBoxsetsAutoCreation),
-                nameof(EnforceLibraryOrder),
-                nameof(EnableLibrayProviderSettings));
+                nameof(NoBoxsetsAutoCreation));
 
             AddGroup("日志", "",
                 nameof(EnableDetailedNetworkRequestLogging),

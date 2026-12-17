@@ -21,7 +21,8 @@ namespace MediaInfoKeeper.Options.View {
             IntroSkipOptionsStore introSkipOptionsStore,
             NetWorkOptionsStore netWorkOptionsStore,
             EnhanceOptionsStore enhanceOptionsStore,
-            MetaDataOptionsStore metaDataOptionsStore
+            MetaDataOptionsStore metaDataOptionsStore,
+            PluginOptionsStore optionsStore
 #if DEBUG
             , DebugOptionsStore debugOptionsStore
 #endif
@@ -53,6 +54,9 @@ namespace MediaInfoKeeper.Options.View {
 
             tabPages.Add(new TabPageController(pluginInfo, nameof(NetWorkPageView), "网络代理",
                 e => new NetWorkPageView(pluginInfo, netWorkOptionsStore)));
+
+            tabPages.Add(new TabPageController(pluginInfo, nameof(LibraryPageView), "媒体库",
+                e => new LibraryPageView(pluginInfo, optionsStore)));
 
 #if DEBUG
             this.tabPages.Add(new TabPageController(pluginInfo, nameof(DebugPageView), "Debug",

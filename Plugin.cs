@@ -250,7 +250,7 @@ namespace MediaInfoKeeper {
                         new MainPageController(AppHost, GetPluginInfo(), MainPageOptionsStore,
                             MediaInfoOptionsStore,
                             IntroSkipOptionsStore, NetWorkOptionsStore,
-                            EnhanceOptionsStore, MetaDataOptionsStore
+                            EnhanceOptionsStore, MetaDataOptionsStore, OptionsStore
 #if DEBUG
                             , this.DebugOptionsStore
 #endif

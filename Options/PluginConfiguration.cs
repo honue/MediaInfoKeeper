@@ -28,6 +28,8 @@ namespace MediaInfoKeeper.Options {
         public DebugOptions Debug { get; set; } = new DebugOptions();
 #endif
 
+        [DisplayName("Library")] public LibrarySettings Library { get; set; } = new();
+
         public NetWorkOptions GetNetWorkOptions() {
             var options = NetWork ?? new NetWorkOptions();
             NetWork ??= options;

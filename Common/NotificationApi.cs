@@ -141,7 +141,7 @@ namespace MediaInfoKeeper.Common {
             notificationManager.SendNotification(request);
         }
 
-        public async Task DisplayMessage(UserDto user, string text) {
+        public async Task DisplayMessage(UserDto user, string text, long timeoutMs = DefaultDisplayMessageTimeoutMs) {
             if (user == null || string.IsNullOrWhiteSpace(user.Id) || string.IsNullOrWhiteSpace(text)) return;
 
             long userInternalId;
@@ -160,7 +160,7 @@ namespace MediaInfoKeeper.Common {
                 var message = new MessageCommand {
                     Header = Plugin.PluginName,
                     Text = text,
-                    TimeoutMs = DefaultDisplayMessageTimeoutMs
+                    TimeoutMs = timeoutMs
                 };
 
                 await sessionManager

@@ -58,6 +58,7 @@
         <EmbeddedResource Include="Resources\\ThumbImage.png"/>
         <EmbeddedResource Include="Resources\\mediainfokeeper.js"/>
         <EmbeddedResource Include="Resources\\ede.js"/>
+        <EmbeddedResource Include="Resources\\libraryorder.js"/>
     </ItemGroup>
     <ItemGroup>
         <PackageReference Include="DiscUtils.Udf" Version="0.16.13"/>

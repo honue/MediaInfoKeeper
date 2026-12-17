@@ -84,8 +84,9 @@ namespace MediaInfoKeeper.Web {
 })();
 ";
 
+            using var orderScript = new StreamReader(GetResourceStream("libraryorder.js"));
             ModifiedShortcutsString = File.ReadAllText(Path.Combine(dashboardSourcePath, "modules", "shortcuts.js")) +
-                                      bootstrapScript;
+                                      bootstrapScript + orderScript.ReadToEnd();
         }
 
         private static void BuildRefreshDialogPatch(IServerConfigurationManager configurationManager) {
