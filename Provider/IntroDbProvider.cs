@@ -58,8 +58,7 @@ namespace MediaInfoKeeper.Provider {
             return item != null &&
                    libraryOptions != null &&
                    item.IsMetadataFetcherEnabled(libraryOptions, ProviderName) &&
-                   IntroDbMarkerSource.GetMissingSegments(itemResult) !=
-                   IntroDbMarkerSource.MarkerSegments.None;
+                   !IntroDbMarkerSource.HasAppliedMarkers(itemResult);
         }
     }
 }

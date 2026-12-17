@@ -28,7 +28,7 @@ namespace MediaInfoKeeper.Options {
 
         public override string EditorDescription => string.Empty;
 
-        [Description("美剧的片头片尾可先查 TheIntroDB，再用 IntroDB 补充。国产剧可优先查 TheortherDB。按媒体库内容启用所需的刮削器，可减少查询并加快刮削。")]
+        [Description("每次刷新时，按顺序查询已启用的片头片尾刮削器。任一刮削器写入有效片头或片尾后，就会跳过后续刮削器。美剧可优先查 TheIntroDB，国产剧可优先查 TheortherDB。")]
         public GenericItemList ScraperEntries { get; set; } = new();
 
         [Browsable(false)] public ScraperEditorOptions ScrapersEditor { get; set; } = new();

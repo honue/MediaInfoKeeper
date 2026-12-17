@@ -8,35 +8,17 @@ using MediaInfoKeeper.Patch;
 
 namespace MediaInfoKeeper.Common {
     internal static class IntroDbMarkerSource {
-        [Flags]
-        public enum MarkerSegments {
-            None = 0,
-            Intro = 1,
-            Credits = 2,
-            All = Intro | Credits
-        }
-
         public const string MarkerSuffix = "#MIKDB";
 
-        private static readonly ConditionalWeakTable<BaseMetadataResult, RefreshMarkerState> RefreshMarkerStates =
+        private static readonly ConditionalWeakTable<BaseMetadataResult, object> CompletedRefreshes =
             new();
 
         public static bool IsProviderMarker(ChapterInfo chapter) {
             return chapter?.Name?.EndsWith(MarkerSuffix, StringComparison.OrdinalIgnoreCase) == true;
         }
 
-        public static MarkerSegments GetMissingSegments(BaseMetadataResult refreshResult) {
-            if (refreshResult == null || !RefreshMarkerStates.TryGetValue(refreshResult, out var state))
-                return MarkerSegments.All;
-
-            lock (state) return MarkerSegments.All & ~state.FilledSegments;
-        }
-
-        public static void MarkSegmentsFilled(BaseMetadataResult refreshResult, MarkerSegments segments) {
-            if (refreshResult == null || segments == MarkerSegments.None) return;
-
-            var state = RefreshMarkerStates.GetOrCreateValue(refreshResult);
-            lock (state) state.FilledSegments |= segments;
+        public static bool HasAppliedMarkers(BaseMetadataResult refreshResult) {
+            return refreshResult != null && CompletedRefreshes.TryGetValue(refreshResult, out _);
         }
 
         public static void LogHit(string providerName, string detail, long? introStartTicks, long? introEndTicks,
@@ -54,15 +36,12 @@ namespace MediaInfoKeeper.Common {
         public static ItemUpdateType ApplyMarkers(BaseMetadataResult itemResult, long? introStartTicks,
             long? introEndTicks, long? creditsStartTicks) {
             var item = itemResult?.BaseItem;
-            if (item == null) return ItemUpdateType.None;
+            if (item == null || HasAppliedMarkers(itemResult)) return ItemUpdateType.None;
 
-            var missingSegments = GetMissingSegments(itemResult);
-            var hasIntro = missingSegments.HasFlag(MarkerSegments.Intro) &&
-                           introStartTicks.HasValue &&
+            var hasIntro = introStartTicks.HasValue &&
                            introEndTicks.HasValue &&
                            introEndTicks.Value > introStartTicks.Value;
-            var hasCredits = missingSegments.HasFlag(MarkerSegments.Credits) &&
-                             creditsStartTicks.HasValue &&
+            var hasCredits = creditsStartTicks.HasValue &&
                              (!item.RunTimeTicks.HasValue || creditsStartTicks.Value < item.RunTimeTicks.Value);
             if (!hasIntro && !hasCredits) return ItemUpdateType.None;
 
@@ -103,15 +82,8 @@ namespace MediaInfoKeeper.Common {
                 chapters,
                 updatedMarkerTypes,
                 filterPlainChapters: false);
-            var filledSegments =
-                (hasIntro ? MarkerSegments.Intro : MarkerSegments.None) |
-                (hasCredits ? MarkerSegments.Credits : MarkerSegments.None);
-            MarkSegmentsFilled(itemResult, filledSegments);
+            CompletedRefreshes.GetOrCreateValue(itemResult);
             return ItemUpdateType.MetadataImport;
-        }
-
-        private sealed class RefreshMarkerState {
-            public MarkerSegments FilledSegments { get; set; }
         }
     }
 }
