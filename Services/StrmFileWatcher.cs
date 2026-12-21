@@ -93,6 +93,13 @@ namespace MediaInfoKeeper.Services {
                     return;
                 }
 
+                var disableEnv = Environment.GetEnvironmentVariable("MIK_DISABLE_STRM_WATCHER");
+                if (string.Equals(disableEnv, "1", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(disableEnv, "true", StringComparison.OrdinalIgnoreCase)) {
+                    logger?.Info("StrmFileWatcher 已通过环境变量 MIK_DISABLE_STRM_WATCHER 禁用");
+                    return;
+                }
+
                 var roots = (libraryService?.GetAllLibraryPaths() ?? new List<string>())
                     .Where(path => !string.IsNullOrWhiteSpace(path))
                     .Select(path => path.Trim())
