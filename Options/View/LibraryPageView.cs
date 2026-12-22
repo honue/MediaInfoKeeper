@@ -18,8 +18,10 @@ namespace MediaInfoKeeper.Options.View {
         }
 
         private void LoadPage() {
+            var library = store.GetOptions().Library ?? new LibrarySettings();
             var options = new LibraryPageOptions {
-                EnforceLibraryOrder = store.GetOptions().Library?.EnforceLibraryOrder ?? false
+                EnforceLibraryOrder = library.EnforceLibraryOrder,
+                EnableStrmFileWatcher = library.EnableStrmFileWatcher
             };
             options.SubtitleProviders = CreateList(group => group.IsSubtitle);
             options.MetadataProviders = CreateList(group => !group.IsSubtitle && !group.IsImage);
@@ -44,7 +46,9 @@ namespace MediaInfoKeeper.Options.View {
         public override Task<IPluginUIView> OnSaveCommand(string itemId, string commandId, string data) {
             var config = store.GetOptions();
             config.Library ??= new LibrarySettings();
-            config.Library.EnforceLibraryOrder = ((LibraryPageOptions)ContentData).EnforceLibraryOrder;
+            var options = (LibraryPageOptions)ContentData;
+            config.Library.EnforceLibraryOrder = options.EnforceLibraryOrder;
+            config.Library.EnableStrmFileWatcher = options.EnableStrmFileWatcher;
             store.SetOptions(config);
             LoadPage();
             return base.OnSaveCommand(itemId, commandId, data);

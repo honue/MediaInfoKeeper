@@ -8,6 +8,7 @@ using Emby.Web.GenericEdit.Elements.List;
 namespace MediaInfoKeeper.Options {
     public sealed class LibrarySettings {
         public bool EnforceLibraryOrder { get; set; }
+        public bool EnableStrmFileWatcher { get; set; } = true;
     }
 
     public class LibraryPageOptions : EditableOptionsBase {
@@ -20,6 +21,10 @@ namespace MediaInfoKeeper.Options {
         [DisplayName("统一媒体库顺序")]
         [Description("让所有用户的媒体库顺序跟随首个管理员的 OrderedViews 配置。")]
         public bool EnforceLibraryOrder { get; set; } = false;
+
+        [DisplayName("启用 STRM 文件监听")]
+        [Description("监听所有媒体库中的 STRM 文件变化。使用 NFS 等网络挂载或子目录较多时，关闭监听可缩短 Emby 启动时间。")]
+        public bool EnableStrmFileWatcher { get; set; } = true;
 
         public GenericItemList SubtitleProviders { get; set; } = new();
         public GenericItemList MetadataProviders { get; set; } = new();
