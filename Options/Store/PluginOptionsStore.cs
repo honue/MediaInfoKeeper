@@ -37,6 +37,10 @@ namespace MediaInfoKeeper.Options.Store {
             if (!(rootNode is JsonObject root)) return rootNode;
 
             var mainPage = GetOrCreateObject(root, nameof(PluginConfiguration.MainPage));
+            // TODO: 停止兼容旧版配置后，移除下方扫描延迟迁移逻辑及 TransformSavingJson 中对应的旧键清理。
+            var library = GetOrCreateObject(root, nameof(PluginConfiguration.Library));
+            CopyInt(mainPage, library, "FileChangeRefreshDelaySeconds", nameof(LibrarySettings.FileChangeRefreshDelaySeconds));
+
             var itemAddedTaskEditor = GetOrCreateObject(mainPage, nameof(MainPageOptions.ItemAddedTaskEditor));
             CopyString(mainPage, itemAddedTaskEditor, "ItemAddedMediaInfoLibraries",
                 nameof(MainPageOptions.ItemAddedTaskEditorOptions.ItemAddedMediaInfoLibraries));
@@ -111,6 +115,7 @@ namespace MediaInfoKeeper.Options.Store {
 
             if (root[nameof(PluginConfiguration.MainPage)] is JsonObject mainPage)
                 Remove(mainPage,
+                    "FileChangeRefreshDelaySeconds",
                     "ItemAddedMediaInfoLibraries",
                     "ItemAddedRefreshMetadataLibraries",
                     "ItemAddedIntroScanLibraries",

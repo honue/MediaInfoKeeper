@@ -189,15 +189,15 @@ namespace MediaInfoKeeper.Patch {
                 Name = "LibraryMonitorDelay",
                 Initialize = options => LibraryMonitorDelay.Initialize(
                     logger,
-                    IsPluginEnabled(options) && options.MainPage.FileChangeRefreshDelaySeconds >= 0,
-                    options.MainPage.FileChangeRefreshDelaySeconds),
+                    IsPluginEnabled(options) && options.Library.FileChangeRefreshDelaySeconds >= 0,
+                    options.Library.FileChangeRefreshDelaySeconds),
                 Configure = options => LibraryMonitorDelay.Configure(
-                    IsPluginEnabled(options) && options.MainPage.FileChangeRefreshDelaySeconds >= 0,
-                    options.MainPage.FileChangeRefreshDelaySeconds),
-                IsEnabled = options => IsPluginEnabled(options) && options.MainPage.FileChangeRefreshDelaySeconds >= 0,
+                    IsPluginEnabled(options) && options.Library.FileChangeRefreshDelaySeconds >= 0,
+                    options.Library.FileChangeRefreshDelaySeconds),
+                IsEnabled = options => IsPluginEnabled(options) && options.Library.FileChangeRefreshDelaySeconds >= 0,
                 IsReady = () => LibraryMonitorDelay.IsReady,
                 Notes = () => {
-                    var delaySeconds = Plugin.Instance?.Options?.MainPage?.FileChangeRefreshDelaySeconds ?? -1;
+                    var delaySeconds = Plugin.Instance?.Options?.Library?.FileChangeRefreshDelaySeconds ?? -1;
                     return delaySeconds >= 0 ? $"override LibraryMonitorDelaySeconds={delaySeconds}" : null;
                 }
             });
