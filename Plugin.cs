@@ -368,7 +368,8 @@ namespace MediaInfoKeeper {
             safeOptions.MainPage ??= new MainPageOptions();
             safeOptions.MediaInfo ??= new MediaInfoOptions();
 
-            StrmFileWatcher?.Configure(PlugginEnabled, safeOptions.MainPage.FileChangeRefreshDelaySeconds);
+            StrmFileWatcher?.Configure(PlugginEnabled && (safeOptions.Library?.EnableStrmFileWatcher ?? true),
+                safeOptions.MainPage.FileChangeRefreshDelaySeconds);
         }
 
         private void PersistOptionsOnStartup(PluginConfiguration options) {
