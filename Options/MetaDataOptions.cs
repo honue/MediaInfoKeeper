@@ -71,6 +71,10 @@ namespace MediaInfoKeeper.Options {
         [Description("开启后在剧集目录读取 episodegroup.json；当在线剧集组可用时会自动写入本地文件用于后续复用。")]
         public bool EnableLocalEpisodeGroup { get; set; } = false;
 
+        [DisplayName("启用 TMDB 演员名称同步")]
+        [Description("按 TMDB 人物 ID 同步全局演员名称并补全简介。演员库较大或本地 NFO 名称不一致时，关闭可减少刷新开销。")]
+        public bool EnableTmdbPersonUpdate { get; set; } = false;
+
         [DisplayName("启用 TVDB 中文回退")]
         [Description("按备选语言顺序补全 TVDB 电影/剧集/季/集元数据，并尽量把英文放到最后。")]
         public bool EnableTvdbFallback { get; set; } = true;
@@ -165,7 +169,8 @@ namespace MediaInfoKeeper.Options {
                 nameof(EnableOriginalPoster),
                 nameof(EnableMovieDbEpisodeGroup),
                 nameof(EnableMissingEpisodesEnhance),
-                nameof(EnableLocalEpisodeGroup));
+                nameof(EnableLocalEpisodeGroup),
+                nameof(EnableTmdbPersonUpdate));
 
             AddGroup("TVDB", "",
                 nameof(EnableTvdbFallback),
