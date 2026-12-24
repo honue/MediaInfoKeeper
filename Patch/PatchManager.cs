@@ -248,9 +248,10 @@ namespace MediaInfoKeeper.Patch {
 
             registrations.Add(new PatchRegistration {
                 Name = "TmdbPersonUpdate",
-                Initialize = _ => TmdbPersonUpdate.Initialize(logger, true),
-                Configure = _ => TmdbPersonUpdate.Configure(true),
-                IsEnabled = _ => true,
+                Initialize = options => TmdbPersonUpdate.Initialize(logger, options.MetaData.EnableTmdbPersonUpdate),
+                Configure = options =>
+                    TmdbPersonUpdate.Configure(IsPluginEnabled(options) && options.MetaData.EnableTmdbPersonUpdate),
+                IsEnabled = options => IsPluginEnabled(options) && options.MetaData.EnableTmdbPersonUpdate,
                 IsReady = () => TmdbPersonUpdate.IsReady
             });
 
