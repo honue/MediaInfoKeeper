@@ -72,8 +72,8 @@ namespace MediaInfoKeeper.Options {
         public bool EnableLocalEpisodeGroup { get; set; } = false;
 
         [DisplayName("启用 TMDB 演员名称同步")]
-        [Description("更新演员时按 TMDB 人物 ID 覆盖全局演员名称并补全简介。演员库较大或 NFO 简繁/译名混用时，关闭可降低刷新耗时并避免名称来回覆盖。")]
-        public bool EnableTmdbPersonUpdate { get; set; } = true;
+        [Description("按 TMDB 人物 ID 同步全局演员名称并补全简介。演员库较大或本地 NFO 名称不一致时，关闭可减少刷新开销。")]
+        public bool EnableTmdbPersonUpdate { get; set; } = false;
 
         [DisplayName("启用 TVDB 中文回退")]
         [Description("按备选语言顺序补全 TVDB 电影/剧集/季/集元数据，并尽量把英文放到最后。")]
