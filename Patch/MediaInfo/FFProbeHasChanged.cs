@@ -102,11 +102,23 @@ namespace MediaInfoKeeper.Patch {
         private static bool HasChangedPrefix([HarmonyArgument(0)] BaseMetadataResult itemResult,
             [HarmonyArgument(2)] MetadataRefreshOptions options, ref bool __result) {
             var item = itemResult?.BaseItem;
-            if (!isEnabled || item == null || !LibraryService.IsFileShortcut(item.Path ?? item.FileName) ||
-                !FfProcessGuard.CanProbeShortcut(item.InternalId, options?.EnableRemoteContentProbe)) return true;
+            if (!isEnabled || item == null) return true;
 
-            __result = true;
-            return false;
+            if (LibraryService.IsFileShortcut(item.Path ?? item.FileName)) {
+                if (!FfProcessGuard.CanProbeShortcut(item.InternalId, options?.EnableRemoteContentProbe)) return true;
+
+                __result = true;
+                return false;
+            }
+
+            // 本地文件：Emby 的 FFProbeProvider.HasChanged 只判断文件修改时间与外挂轨道变化，不看是否缺少媒体信息。
+            // 插件在显式放行作用域内做提取刷新（ValidationOnly）时，强制认为有变化，让 ffprobe provider 执行。
+            if (FfProcessGuard.HasExplicitAllowance()) {
+                __result = true;
+                return false;
+            }
+
+            return true;
         }
     }
 }
