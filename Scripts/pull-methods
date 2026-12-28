@@ -16,9 +16,9 @@ print_usage() {
 Usage:
   bash Scripts/pull-methods
   bash Scripts/pull-methods --overwrite
-  bash Scripts/pull-methods --emby-version 4.10.0.40
-  bash Scripts/pull-methods --emby-docs-dir emby_4.10.0.40
-  bash Scripts/pull-methods --local-dir ~/Documents/Emby/dlls --emby-version 4.10.0.40
+  bash Scripts/pull-methods --emby-version 4.10.3.0
+  bash Scripts/pull-methods --emby-docs-dir emby_4.10.3.0
+  bash Scripts/pull-methods --local-dir ~/Documents/Emby/dlls --emby-version 4.10.3.0
 
 Options:
   --host <ssh-target>         SSH target. Default: ${NAS_HOST}

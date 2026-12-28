@@ -39,7 +39,7 @@
 1. 下载 dll 文件：[Releases](https://github.com/honue/MediaInfoKeeper/releases)
    不带后缀的是通用版本，[最新通用版本](https://github.com/honue/MediaInfoKeeper/releases/latest/download/MediaInfoKeeper.dll)。
 2. 放入 Emby 配置目录中的 `plugins` 目录。
-3. 务必重命名为 `MediaInfoKeeper.dll`，否则后续自动更新会有两个 dll 存在。
+3. 非通用版本务必重命名为 `MediaInfoKeeper.dll`，否则后续自动更新会有两个 dll 存在。
 4. 重启 Emby，在插件页面完成配置。
 
 🧩 兼容性
@@ -47,7 +47,7 @@
 
 - 版本说明：本仓库最新代码始终以支持 Emby 最新 release 为目标，开发过程中可能出现阶段性兼容问题。
 
-- 当前插件 `latest` 版本适配Emby `4.10.2.0`，全平台支持。
+- 当前插件 `latest` 版本适配 Emby `4.10.3.0`，全平台支持。
 
 - 更新限制：插件自动更新任务已按 [版本区间](Version.json) 限制，不会更新到当前 Emby 不支持的插件版本。
 
