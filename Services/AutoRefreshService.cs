@@ -158,8 +158,7 @@ namespace MediaInfoKeeper.Services {
             };
             // 父剧识别后先更新季关联，避免季排在整批待识别的剧和分集后面。
             var priority = item is Series or Episode ? RefreshPriority.High : RefreshPriority.Highest;
-            return MetaDataRunner.RefreshMetaDataAsync(item.InternalId, options,
-                priority: priority, allowFfProcess: true);
+            return MetaDataRunner.RefreshAddedItemAsync(item.InternalId, options, priority);
         }
 
         private async Task PrepareMediaInfoAsync(BaseItem item, long itemId, string itemDisplayName, bool extractMediaInfo) {

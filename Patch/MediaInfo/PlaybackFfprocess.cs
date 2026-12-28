@@ -183,7 +183,6 @@ namespace MediaInfoKeeper.Patch {
 
             return new FfProcessGuard.AllowanceContext {
                 ItemInternalId = itemInternalId,
-                ItemPath = item?.Path ?? item?.FileName,
                 AllowFfProcess = true
             };
         }

@@ -187,7 +187,6 @@ namespace MediaInfoKeeper.Patch {
             MetadataRefreshOptions options) {
             if (item == null) return null;
 
-            var itemPath = item.Path ?? item.FileName;
             var allowFfProcess = FfProcessGuard.HasExplicitAllowance();
             if (!allowFfProcess && item is Video && !item.IsShortcut && options?.DirectoryService != null)
                 allowFfProcess = Plugin.ExternalFiles?.HasExternalFilesChanged(item, options.DirectoryService, true) ==
@@ -195,7 +194,7 @@ namespace MediaInfoKeeper.Patch {
 
             return FfProcessGuard.BeginAllow(new FfProcessGuard.AllowanceContext {
                 ItemInternalId = item.InternalId,
-                ItemPath = itemPath,
+                RefreshOptions = options,
                 AllowFfProcess = allowFfProcess,
                 EnableRemoteContentProbe = options?.EnableRemoteContentProbe == true
             });

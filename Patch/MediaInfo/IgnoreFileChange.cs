@@ -15,7 +15,7 @@ using MediaInfoKeeper.Services;
 
 namespace MediaInfoKeeper.Patch {
     /// <summary>
-    ///     已有主媒体流的 STRM 不因普通刷新重新执行 FFProbeProvider。
+    ///     入库元数据刷新跳过 FFProbeProvider；已有主媒体流的 STRM 也不因普通刷新重新探测。
     ///     外挂流单独扫描；刷新成功后确认文件修改时间，避免重复触发变更。
     /// </summary>
     internal static class IgnoreFileChange {
@@ -112,14 +112,47 @@ namespace MediaInfoKeeper.Patch {
                 !LibraryService.IsFileShortcut(item.Path) ||
                 FfProcessGuard.CanProbeShortcut(item.InternalId, options?.EnableRemoteContentProbe)) return false;
 
+            return HasPrimaryStream(item);
+        }
+
+        private static bool HasPrimaryStream(BaseItem item) {
             // 外挂音轨不能代替主媒体信息；没有主流的条目仍走原生首次提取流程。
             return item.GetMediaStreams().Any(stream => stream != null && !stream.IsExternal &&
                 (stream.Type == MediaStreamType.Video || stream.Type == MediaStreamType.Audio));
         }
 
+        private static bool IsUnchangedLocalFile(IMetadataProvider provider, BaseItem item, LibraryOptions libraryOptions) {
+            if (!item.IsFileProtocol || item.IsShortcut || LibraryService.IsFileShortcut(item.Path) ||
+                item.IsResolvedToFolder || string.IsNullOrEmpty(item.Path) ||
+                provider is not IHasItemChangeWithItemResultMonitor monitor) return false;
+
+            // 完整刷新会绕过 Emby 的变化检测。仅给已放行的本地文件补上原生判变。
+            var options = FfProcessGuard.GetAllowedRefreshOptions(item.InternalId);
+            if (options?.DirectoryService == null ||
+                (options.MetadataRefreshMode != MetadataRefreshMode.FullRefresh && !options.ReplaceAllMetadata) ||
+                item.RunTimeTicks is not > 0) return false;
+
+            try {
+                return HasPrimaryStream(item) && !monitor.HasChanged(new MetadataResult<BaseItem> { Item = item },
+                    libraryOptions, options, options.DirectoryService);
+            }
+            catch (Exception ex) {
+                logger?.Warn($"本地媒体变化检测失败，沿用原生刷新: {item.Path} {ex.Message}");
+                return false;
+            }
+        }
+
         private static bool CanRefreshPrefix([HarmonyArgument(0)] IMetadataProvider provider,
-            [HarmonyArgument(1)] BaseItem item, ref bool __result) {
-            if (!ffProbeProviderType.IsInstanceOfType(provider) || !ShouldIgnore(item)) return true;
+            [HarmonyArgument(1)] BaseItem item, [HarmonyArgument(2)] LibraryOptions libraryOptions,
+            [HarmonyArgument(5)] bool ignoreMetadataLock, ref bool __result) {
+            if (!isEnabled || item == null || !ffProbeProviderType.IsInstanceOfType(provider)) return true;
+
+            // GetEnabledMetadataProviders 枚举主动提取所需的 Provider 时忽略元数据锁。
+            // 仅对队列内的实际刷新提前过滤，保留手动放行和外挂文件变更的探测权限。
+            var skipProbe = !ignoreMetadataLock && MetaDataRunner.CurrentRootId.HasValue &&
+                            (MetaDataRunner.IsItemAddedRefresh(item.InternalId) || FfProcessGuard.WouldBlockProbe ||
+                             IsUnchangedLocalFile(provider, item, libraryOptions));
+            if (!skipProbe && !ShouldIgnore(item)) return true;
             __result = false;
             return false;
         }

@@ -142,14 +142,6 @@ namespace MediaInfoKeeper.Patch {
             });
 
             registrations.Add(new PatchRegistration {
-                Name = "FFProbeHasChanged",
-                Initialize = _ => FFProbeHasChanged.Initialize(logger, true),
-                Configure = options => FFProbeHasChanged.Configure(IsPluginEnabled(options)),
-                IsEnabled = options => IsPluginEnabled(options),
-                IsReady = () => FFProbeHasChanged.IsReady
-            });
-
-            registrations.Add(new PatchRegistration {
                 Name = "IsoProbeInput",
                 Initialize = _ => IsoProbeInput.Initialize(logger, true),
                 Configure = _ => IsoProbeInput.Configure(true),

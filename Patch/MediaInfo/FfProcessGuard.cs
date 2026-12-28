@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using HarmonyLib;
 using MediaBrowser.Controller.Entities.Audio;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Logging;
 
@@ -108,6 +109,16 @@ namespace MediaInfoKeeper.Patch {
             return new GuardScope(BeginAllow());
         }
 
+        // 主动提取自行在 Provider 返回且条目保存成功后写入 JSON。
+        internal static IDisposable AllowExtraction(long itemId) {
+            return new GuardScope(BeginAllow(new AllowanceContext {
+                ItemInternalId = itemId,
+                AllowFfProcess = true,
+                EnableRemoteContentProbe = true,
+                PersistAfterExtraction = true
+            }));
+        }
+
         public static AllowanceHandle BeginAllow(AllowanceContext context = null) {
             var previous = CurrentScope.Value;
             var handle = new AllowanceHandle(context);
@@ -119,6 +130,13 @@ namespace MediaInfoKeeper.Patch {
             return FindAllowedScope() != null;
         }
 
+        internal static bool WouldBlockProbe => isEnabled && !HasExplicitAllowance();
+
+        internal static MetadataRefreshOptions GetAllowedRefreshOptions(long itemId) {
+            var context = CurrentScope.Value?.Handle?.Context;
+            return context?.ItemInternalId == itemId && context.AllowFfProcess ? context.RefreshOptions : null;
+        }
+
         // CanRefresh 没有刷新选项，只使用当前条目的探测权限，避免继承父级设置。
         internal static bool CanProbeShortcut(long itemId, bool? enableRemoteContentProbe = null) {
             if (enableRemoteContentProbe.HasValue)
@@ -127,10 +145,6 @@ namespace MediaInfoKeeper.Patch {
             var context = CurrentScope.Value?.Handle?.Context;
             return context != null && context.ItemInternalId == itemId &&
                    context.AllowFfProcess && context.EnableRemoteContentProbe;
-        }
-
-        public static bool HasActiveItemProbe() {
-            return FindScopeWithItemContext() != null;
         }
 
         public static void EndAllow(AllowanceHandle handle = null) {
@@ -165,7 +179,6 @@ namespace MediaInfoKeeper.Patch {
             if (scope != null) {
                 var context = scope.Handle?.Context;
                 logger?.Debug($"允许 {displayTarget}");
-                if ((isFfprobe || isFfmpeg) && context != null) context.WasFfProcessCalled = true;
 
                 __state = isFfprobe && context?.ItemInternalId > 0 && context.AllowFfProcess;
                 timeoutMs = Math.Max(timeoutMs, 60000);
@@ -203,7 +216,6 @@ namespace MediaInfoKeeper.Patch {
             if (scope != null) {
                 var context = scope.Handle?.Context;
                 logger?.Debug($"允许 {displayTarget}");
-                if ((isFfprobe || isFfmpeg) && context != null) context.WasFfProcessCalled = true;
 
                 __state = isFfprobe && context?.ItemInternalId > 0 && context.AllowFfProcess;
                 if (timeout < TimeSpan.FromSeconds(60)) timeout = TimeSpan.FromSeconds(60);
@@ -489,6 +501,8 @@ namespace MediaInfoKeeper.Patch {
             }
 
             var context = scope.Handle.Context;
+            if (context.PersistAfterExtraction) return;
+
             for (var attempt = 0; attempt <= 5; attempt++) {
                 var item = Plugin.LibraryManager?.GetItemById(context.ItemInternalId);
                 var displayName = item?.FileName ?? item?.Path;
@@ -558,11 +572,10 @@ namespace MediaInfoKeeper.Patch {
 
         public sealed class AllowanceContext {
             public long ItemInternalId { get; set; }
-            public string ItemPath { get; set; }
-            public bool IsShortcut { get; set; }
+            internal MetadataRefreshOptions RefreshOptions { get; set; }
             public bool AllowFfProcess { get; set; }
             public bool EnableRemoteContentProbe { get; set; }
-            public bool WasFfProcessCalled { get; set; }
+            internal bool PersistAfterExtraction { get; set; }
         }
 
         public sealed class AllowanceHandle {

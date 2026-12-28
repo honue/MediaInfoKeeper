@@ -28,6 +28,9 @@ namespace MediaInfoKeeper.Services {
 
         internal static long? CurrentRootId => Current.Value?.InternalId;
 
+        internal static bool IsItemAddedRefresh(long itemId) =>
+            Current.Value is { IsItemAdded: true } request && request.InternalId == itemId;
+
         private static int maxConcurrentCount = 3;
         private static int activeCount;
         private static int waitingCount;
@@ -77,13 +80,19 @@ namespace MediaInfoKeeper.Services {
             await refreshTask.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        // 入库刷新可使用 FFmpeg 截图，媒体探测只由入库提取任务负责。
+        internal static Task RefreshAddedItemAsync(long internalId, MetadataRefreshOptions options,
+            RefreshPriority priority) =>
+            QueueRefresh(internalId, options, CancellationToken.None, priority, allowFfProcess: true, isItemAdded: true);
+
         private static Task QueueRefresh(
             long internalId,
             MetadataRefreshOptions options,
             CancellationToken cancellationToken,
             RefreshPriority priority = RefreshPriority.Normal,
             bool replaceQueued = false,
-            bool allowFfProcess = false) {
+            bool allowFfProcess = false,
+            bool isItemAdded = false) {
             lock (QueueSync) {
                 cancellationToken.ThrowIfCancellationRequested();
                 if ((uint)priority >= Ready.Length) priority = RefreshPriority.Normal;
@@ -93,6 +102,9 @@ namespace MediaInfoKeeper.Services {
                     tail = current;
                     // 只有链首可能正在执行。新请求只与等待项合并，仍按同一 ID 串行执行。
                     if (current == head && current.ReadyNode == null) continue;
+
+                    // 即使刷新参数相同，也不能合并探测策略不同的入库和手动请求。
+                    if (current.IsItemAdded != isItemAdded) continue;
 
                     // 可取消的请求不能替其他调用方承担刷新，否则取消会连带丢失工作。
                     var sameToken = current.CancellationToken == cancellationToken;
@@ -124,6 +136,7 @@ namespace MediaInfoKeeper.Services {
                     Options = options,
                     Priority = priority,
                     CancellationToken = cancellationToken,
+                    IsItemAdded = isItemAdded,
                     AllowFfProcess = allowFfProcess
                 };
 
@@ -316,7 +329,8 @@ namespace MediaInfoKeeper.Services {
                             head.ReadyNode.List.Remove(head.ReadyNode);
                             head.ReadyNode = null;
                             // 被递归覆盖的等待项沿用原来的完成通知，否则保留在链首之后。
-                            if (head.CancellationToken == token && (!head.AllowFfProcess || request.AllowFfProcess) &&
+                            if (!head.IsItemAdded && head.CancellationToken == token &&
+                                (!head.AllowFfProcess || request.AllowFfProcess) &&
                                 head.Options.SearchResult == null && CoversRefresh(options, head.Options)) {
                                 waitingCount--;
                                 head.Options = options;
@@ -381,6 +395,8 @@ namespace MediaInfoKeeper.Services {
             public CancellationToken CancellationToken { get; init; }
 
             public bool AllowFfProcess { get; set; }
+
+            public bool IsItemAdded { get; init; }
 
             public TaskCompletionSource<bool> Completion { get; } =
                 new(TaskCreationOptions.RunContinuationsAsynchronously);
