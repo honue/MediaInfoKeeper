@@ -399,6 +399,10 @@ namespace MediaInfoKeeper.Options {
             [SelectItemsSource(nameof(UpdateChannelList))]
             public string UpdateChannel { get; set; } = UpdateChannelOption.Stable.ToString();
 
+            [DisplayName("强制更新")]
+            [Description("忽略当前插件版本，每次都安装所选频道的最新版。")]
+            public bool ForceUpdate { get; set; } = false;
+
             [DisplayName("允许服务器自动重启以便应用插件更新生效")]
             [Description("服务器将仅在空闲期间（此时没有活动用户）重新启动。")]
             public bool RestartEmbyAfterUpdate { get; set; } = false;
@@ -452,6 +456,7 @@ namespace MediaInfoKeeper.Options {
                     nameof(GitHubToken),
                     nameof(DownloadUrlPrefix),
                     nameof(UpdateChannel),
+                    nameof(ForceUpdate),
                     nameof(RestartEmbyAfterUpdate));
 
                 root.EditorItems = groupedItems.Count > 0 ? groupedItems.ToArray() : items.ToArray();

@@ -102,13 +102,16 @@ namespace MediaInfoKeeper.ScheduledTask {
                     embyVersion,
                     updateChannel);
 
-                var apiResult = Plugin.ReleaseInfoService.SelectCachedReleaseForChannel(updateChannel);
+                var forceUpdate = updatePluginOptions?.ForceUpdate == true;
+                var apiResult = forceUpdate ? null : Plugin.ReleaseInfoService.SelectCachedReleaseForChannel(updateChannel);
                 var cachedReleaseTag = GetReleaseTag(apiResult);
-                var shouldRefetchRelease = string.IsNullOrWhiteSpace(cachedReleaseTag) ||
+                var shouldRefetchRelease = forceUpdate || string.IsNullOrWhiteSpace(cachedReleaseTag) ||
                                            string.Equals(currentVersionText, cachedReleaseTag,
                                                StringComparison.OrdinalIgnoreCase);
                 if (shouldRefetchRelease) {
-                    logger.Info("缓存中没有明确的新版本，正在重新获取 GitHub Releases 以确认最新插件版本。");
+                    logger.Info(forceUpdate
+                        ? "已启用强制更新，正在重新获取所选频道的最新 Release。"
+                        : "缓存中没有明确的新版本，正在重新获取 GitHub Releases 以确认最新插件版本。");
                     apiResult = await Plugin.ReleaseInfoService
                         .RefreshAndSelectReleaseForChannelAsync(cancellationToken, updateChannel, githubToken)
                         .ConfigureAwait(false);
@@ -133,7 +136,7 @@ namespace MediaInfoKeeper.ScheduledTask {
                     minVersion?.ToString() ?? "*",
                     maxVersion?.ToString() ?? "*");
 
-                if (string.Equals(currentVersionText, latestReleaseTag, StringComparison.OrdinalIgnoreCase)) {
+                if (!forceUpdate && string.Equals(currentVersionText, latestReleaseTag, StringComparison.OrdinalIgnoreCase)) {
                     logger.Info("无需下载：已重新检查最新 Release，目标 Tag 与当前插件版本一致，tag={0}", latestReleaseTag);
                     await DisplayMessageAsync($"插件已是最新版本：{currentVersionText}").ConfigureAwait(false);
                     progress.Report(100);
