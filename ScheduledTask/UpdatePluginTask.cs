@@ -93,7 +93,7 @@ namespace MediaInfoKeeper.ScheduledTask {
                 var updateChannel = string.IsNullOrWhiteSpace(updatePluginOptions?.UpdateChannel)
                     ? GitHubOptions.UpdateChannelOption.Stable.ToString()
                     : updatePluginOptions.UpdateChannel;
-                var currentVersionText = GetCurrentVersion();
+                var currentVersionText = Plugin.CurrentVersion;
                 var embyVersion = Plugin.Instance?.AppHost?.ApplicationVersion ?? new Version(0, 0, 0, 0);
 
                 logger.Info(
@@ -431,24 +431,6 @@ namespace MediaInfoKeeper.ScheduledTask {
                 ? value.Substring(1)
                 : value;
             return Version.TryParse(normalized, out var version) ? version : null;
-        }
-
-        private static string GetCurrentVersion() {
-            var releaseTag = GetAssemblyReleaseTag(Assembly.GetExecutingAssembly());
-            if (!string.IsNullOrWhiteSpace(releaseTag)) return releaseTag;
-
-            var version = Assembly.GetExecutingAssembly().GetName().Version;
-            return version == null ? "0.0.0.0" : $"v{version.ToString(4)}";
-        }
-
-        private static string GetAssemblyReleaseTag(Assembly assembly) {
-            if (assembly == null) return null;
-
-            var releaseTagAttribute = assembly
-                .GetCustomAttributes<AssemblyMetadataAttribute>()
-                .FirstOrDefault(attr => string.Equals(attr.Key, "ReleaseTag", StringComparison.Ordinal));
-
-            return string.IsNullOrWhiteSpace(releaseTagAttribute?.Value) ? null : releaseTagAttribute.Value.Trim();
         }
 
         internal class PluginManifestInfo {

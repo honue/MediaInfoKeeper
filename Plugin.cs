@@ -50,6 +50,7 @@ namespace MediaInfoKeeper {
         public const string PluginName = "MediaInfoKeeper";
         public const string TaskCategoryName = "Auto-MediaInfoKeeper";
 
+        internal static string CurrentVersion { get; } = ReadCurrentVersion();
         public static Plugin Instance { get; private set; }
         public static MediaInfoService MediaInfoService { get; private set; }
         public static MetaDataService MetaDataService { get; private set; }
@@ -212,10 +213,10 @@ namespace MediaInfoKeeper {
             this.providerManager.RefreshCompleted += OnRefreshCompleted;
             CollectionFolder.LibraryOptionsUpdated += OnLibraryOptionsUpdated;
 
-            Logger.Info($"插件 {Name} 加载完成");
+            Logger.Info($"插件 {Name} {CurrentVersion} 加载完成");
         }
 
-        public override string Description => "Persist/restore MediaInfo to speed up first playback.";
+        public override string Description => $"{CurrentVersion} · Persist/restore MediaInfo to speed up first playback.";
 
         public override Guid Id => id;
 
@@ -588,16 +589,22 @@ namespace MediaInfoKeeper {
                 LibraryService.EnsureLibraryEnabledAutomaticSeriesGrouping();
         }
 
-        private string GetCurrentVersion() {
-            var releaseTag = GetAssemblyReleaseTag(GetType().Assembly);
-            if (!string.IsNullOrWhiteSpace(releaseTag)) return releaseTag;
+        private static string ReadCurrentVersion() {
+            var assembly = typeof(Plugin).Assembly;
+            var tag = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+                .FirstOrDefault(attr => attr.Key == "ReleaseTag")?.Value;
+            if (!string.IsNullOrWhiteSpace(tag)) return tag.Trim();
 
-            var version = GetType().Assembly.GetName().Version;
-            return version == null ? "未知" : $"v{version.ToString(4)}";
+            var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+                ?.InformationalVersion?.Split('+')[0];
+            if (version?.Contains("-beta.", StringComparison.OrdinalIgnoreCase) == true)
+                return "v" + version.TrimStart('v', 'V');
+
+            return "v" + assembly.GetName().Version.ToString(4);
         }
 
         private StatusItem BuildVersionStatusItem() {
-            var currentVersion = GetCurrentVersion();
+            var currentVersion = CurrentVersion;
             var latestVersion = releaseInfoService.LatestVersion;
 
             var normalizedCurrent = NormalizeVersionLabel(currentVersion);
@@ -629,16 +636,6 @@ namespace MediaInfoKeeper {
             return string.IsNullOrWhiteSpace(version)
                 ? string.Empty
                 : version.Trim().TrimStart('v', 'V');
-        }
-
-        private static string GetAssemblyReleaseTag(Assembly assembly) {
-            if (assembly == null) return null;
-
-            var releaseTagAttribute = assembly
-                .GetCustomAttributes<AssemblyMetadataAttribute>()
-                .FirstOrDefault(attr => string.Equals(attr.Key, "ReleaseTag", StringComparison.Ordinal));
-
-            return string.IsNullOrWhiteSpace(releaseTagAttribute?.Value) ? null : releaseTagAttribute.Value.Trim();
         }
 
         public void Dispose() {
