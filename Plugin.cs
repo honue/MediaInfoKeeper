@@ -37,6 +37,7 @@ using MediaInfoKeeper.Patch;
 using MediaInfoKeeper.ScheduledTask;
 using MediaInfoKeeper.Services;
 using MediaInfoKeeper.Services.IntroSkip;
+using MediaInfoKeeper.Services.PosterLanguage;
 using MediaInfoKeeper.Store;
 using MediaInfoKeeper.Web;
 using static MediaInfoKeeper.Options.EnhanceOptions;
@@ -231,6 +232,8 @@ namespace MediaInfoKeeper {
                 options.IntroSkip ??= new IntroSkipOptions();
                 options.MetaData ??= new MetaDataOptions();
                 options.MetaData.EnsureScraperEditors();
+                options.MetaData.PosterLanguage ??= new PosterLanguageOptions();
+                options.MetaData.PosterLanguage.Normalize();
                 return options;
             }
         }
@@ -314,7 +317,76 @@ namespace MediaInfoKeeper {
             }
 
             netWorkOptions.CustomLocalDiscoveryAddress = normalizedDiscoveryAddress;
+
+            if (!ValidatePosterLanguageOptions(options.MetaData?.PosterLanguage ?? new PosterLanguageOptions())) return false;
+
             return true;
+        }
+
+        private bool ValidatePosterLanguageOptions(PosterLanguageOptions posterLanguageOptions) {
+            posterLanguageOptions.Normalize();
+            if (!posterLanguageOptions.EnablePosterLanguageGuard) return true;
+
+            var mode = PosterLanguageService.ParseMode(posterLanguageOptions.RecognitionMode);
+            var usesLocalOcr = mode != PosterLanguageOptions.RecognitionModeOption.VlmOnly;
+            var usesVlm = mode != PosterLanguageOptions.RecognitionModeOption.LocalOnly;
+
+            if (usesLocalOcr) {
+                if (!IsValidOptionalHttpUrl(posterLanguageOptions.SidecarBaseUrl)) {
+                    Logger.Warn("海报简繁检测：本地 OCR 地址格式无效：{0}", posterLanguageOptions.SidecarBaseUrl);
+                    return false;
+                }
+
+                if (mode == PosterLanguageOptions.RecognitionModeOption.LocalOnly &&
+                    string.IsNullOrWhiteSpace(posterLanguageOptions.SidecarBaseUrl)) {
+                    Logger.Warn("海报简繁检测：识别模式为“仅本地 OCR”时必须填写本地 OCR 地址");
+                    return false;
+                }
+            }
+
+            if (usesVlm && string.Equals(posterLanguageOptions.VlmProvider,
+                    nameof(PosterLanguageOptions.VlmProviderOption.Ollama), StringComparison.OrdinalIgnoreCase)) {
+                if (string.IsNullOrWhiteSpace(posterLanguageOptions.OllamaBaseUrl) ||
+                    !IsValidOptionalHttpUrl(posterLanguageOptions.OllamaBaseUrl)) {
+                    Logger.Warn("海报简繁检测：Ollama 地址格式无效：{0}", posterLanguageOptions.OllamaBaseUrl);
+                    return false;
+                }
+
+                if (string.IsNullOrWhiteSpace(posterLanguageOptions.OllamaModel)) {
+                    Logger.Warn("海报简繁检测：已选择 Ollama 作为大模型服务，但未填写 Ollama 模型");
+                    return false;
+                }
+            }
+
+            if (usesVlm && string.Equals(posterLanguageOptions.VlmProvider,
+                    nameof(PosterLanguageOptions.VlmProviderOption.OpenAiCompatible),
+                    StringComparison.OrdinalIgnoreCase)) {
+                if (string.IsNullOrWhiteSpace(posterLanguageOptions.OpenAiBaseUrl) ||
+                    !IsValidOptionalHttpUrl(posterLanguageOptions.OpenAiBaseUrl)) {
+                    Logger.Warn("海报简繁检测：OpenAI 兼容接口地址格式无效：{0}", posterLanguageOptions.OpenAiBaseUrl);
+                    return false;
+                }
+
+                if (string.IsNullOrWhiteSpace(posterLanguageOptions.OpenAiModel)) {
+                    Logger.Warn("海报简繁检测：已选择 OpenAI 兼容接口作为大模型服务，但未填写模型");
+                    return false;
+                }
+            }
+
+            if (mode == PosterLanguageOptions.RecognitionModeOption.VlmOnly &&
+                !PosterVlmClient.IsEnabled(posterLanguageOptions)) {
+                Logger.Warn("海报简繁检测：识别模式为“仅大模型”时必须选择大模型服务类型");
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool IsValidOptionalHttpUrl(string value) {
+            if (string.IsNullOrWhiteSpace(value)) return true;
+
+            return Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) &&
+                   (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
         }
 
         /// <summary>应用配置变更并更新缓存标记。</summary>
@@ -330,6 +402,8 @@ namespace MediaInfoKeeper {
 
             options.Enhance ??= new EnhanceOptions();
             options.MetaData ??= new MetaDataOptions();
+            options.MetaData.PosterLanguage ??= new PosterLanguageOptions();
+            options.MetaData.PosterLanguage.Normalize();
 #if DEBUG
             options.Debug ??= new DebugOptions();
 #endif
@@ -391,6 +465,8 @@ namespace MediaInfoKeeper {
             options.Enhance ??= new EnhanceOptions();
             options.MetaData ??= new MetaDataOptions();
             options.MetaData.EnsureScraperEditors();
+            options.MetaData.PosterLanguage ??= new PosterLanguageOptions();
+            options.MetaData.PosterLanguage.Normalize();
 #if DEBUG
             options.Debug ??= new DebugOptions();
 #endif
@@ -443,6 +519,7 @@ namespace MediaInfoKeeper {
                 RedactSecret(node, nameof(MainPageOptions.UpdatePluginTaskEditorOptions.GitHubToken));
                 RedactSecret(node, nameof(NetWorkOptions.AlternativeTmdbApiKey));
                 RedactSecret(node, nameof(MetaDataOptions.TheIntroDbEditorOptions.ApiKey));
+                RedactSecret(node, nameof(PosterLanguageOptions.OpenAiApiKey));
                 Logger.Debug("{0} 配置{1}: {2}", Name, action,
                     node?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ??
                     string.Empty);

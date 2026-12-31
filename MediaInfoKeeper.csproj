@@ -59,6 +59,7 @@
         <EmbeddedResource Include="Resources\\mediainfokeeper.js"/>
         <EmbeddedResource Include="Resources\\ede.js"/>
         <EmbeddedResource Include="Resources\\libraryorder.js"/>
+        <EmbeddedResource Include="Resources\\PosterLanguage\\TSCharacters.txt"/>
     </ItemGroup>
     <ItemGroup>
         <PackageReference Include="DiscUtils.Udf" Version="0.16.13"/>

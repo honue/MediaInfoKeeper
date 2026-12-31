@@ -1,0 +1,9 @@
+fastapi==0.170.1
+httpx==0.29.0
+numpy==2.6.0
+onnxruntime==1.32.0
+opencc-python-reimplemented==0.1.7
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+rapidocr==3.10.1
+uvicorn==0.58.0

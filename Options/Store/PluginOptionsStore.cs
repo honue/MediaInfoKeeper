@@ -36,6 +36,14 @@ namespace MediaInfoKeeper.Options.Store {
         protected override JsonNode TransformLoadedJson(JsonNode rootNode) {
             if (!(rootNode is JsonObject root)) return rootNode;
 
+            // 海报简繁检测已从独立页签迁移到元数据页签，配置从顶层 PosterLanguage 迁移到 MetaData.PosterLanguage。
+            if (root["PosterLanguage"] is JsonObject legacyPosterLanguage) {
+                root.Remove("PosterLanguage");
+                var metaData = GetOrCreateObject(root, nameof(PluginConfiguration.MetaData));
+                if (metaData["PosterLanguage"] == null)
+                    metaData["PosterLanguage"] = legacyPosterLanguage;
+            }
+
             var mainPage = GetOrCreateObject(root, nameof(PluginConfiguration.MainPage));
             // TODO: 停止兼容旧版配置后，移除下方扫描延迟迁移逻辑及 TransformSavingJson 中对应的旧键清理。
             var library = GetOrCreateObject(root, nameof(PluginConfiguration.Library));
@@ -139,6 +147,7 @@ namespace MediaInfoKeeper.Options.Store {
                     "ScanExternalFilesLibraries");
 
             root.Remove(nameof(PluginConfiguration.GitHub));
+            root.Remove("PosterLanguage");
             return root;
         }
 

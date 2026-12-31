@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using Emby.Web.GenericEdit;
 using Emby.Web.GenericEdit.Common;
 using Emby.Web.GenericEdit.Editors;
 using Emby.Web.GenericEdit.Elements;
+using Emby.Web.GenericEdit.Conditions;
 using Emby.Web.GenericEdit.Elements.List;
 using MediaBrowser.Model.Attributes;
 using MediaBrowser.Model.GenericEdit;
@@ -87,8 +89,14 @@ namespace MediaInfoKeeper.Options {
         [SelectItemsSource(nameof(TvdbFallbackLanguageList))]
         public string TvdbFallbackLanguages { get; set; } = "zhtw,yue";
 
+        [DisplayName("图片语言优先级")]
+        [Description("刮削图片时识别当前图片的文字语言，并按「候选图片优先级顺序」自动替换为优先级更高的候选；支持海报、背景图、Logo、横幅等图片类别。")]
+        public PosterLanguageOptions PosterLanguage { get; set; } = new();
+
         public void Initialize() {
             EnsureScraperEditors();
+            PosterLanguage ??= new PosterLanguageOptions();
+            PosterLanguage.Initialize();
             ScraperEntries = new GenericItemList(new[] {
                 CreateScraperEntry(TheIntroDbProvider.ProviderName, "适用条目：电影、集；刮削片头片尾标记。", "metadata.scraper.theIntroDb"),
                 CreateScraperEntry(IntroDbProvider.ProviderName, "适用条目：集；刮削片头片尾标记。", "metadata.scraper.introDb"),
@@ -176,6 +184,15 @@ namespace MediaInfoKeeper.Options {
                 nameof(EnableTvdbFallback),
                 nameof(TvdbFallbackLanguages));
 
+            // 海报简繁检测挂在元数据页签底部；嵌套属性由通用编辑器生成一个 EditorGroup，
+            // 这里把它的子项重排为“启用开关 + 基础设置 / 本地 OCR / 大模型识别”并补充分组可见条件。
+            if (itemLookup.TryGetValue(nameof(PosterLanguage), out var posterItem) &&
+                posterItem is EditorGroup posterGroup) {
+                itemLookup.Remove(nameof(PosterLanguage));
+                RestructurePosterGroup(posterGroup, root);
+                groupedItems.Add(posterGroup);
+            }
+
             var remaining = new List<EditorBase>();
             foreach (var item in root.EditorItems) {
                 var key = item.Name ?? item.Id;
@@ -193,6 +210,125 @@ namespace MediaInfoKeeper.Options {
             if (groupedItems.Count > 0) root.EditorItems = groupedItems.ToArray();
 
             return container;
+        }
+
+        private static void RestructurePosterGroup(EditorGroup posterGroup, EditorRoot root) {
+            var lookup = new Dictionary<string, EditorBase>(StringComparer.OrdinalIgnoreCase);
+            foreach (var child in posterGroup.EditorItems ?? Array.Empty<EditorBase>()) {
+                var key = child?.Name ?? child?.Id;
+                if (string.IsNullOrEmpty(key) || lookup.ContainsKey(key)) continue;
+                lookup.Add(key, child);
+            }
+
+            EditorBase Take(string name) {
+                if (name == null || !lookup.TryGetValue(name, out var editor)) return null;
+                lookup.Remove(name);
+                return editor;
+            }
+
+            List<EditorBase> TakeMany(params string[] names) {
+                var list = new List<EditorBase>();
+                foreach (var name in names) {
+                    var editor = Take(name);
+                    if (editor != null) list.Add(editor);
+                }
+
+                return list;
+            }
+
+            const string posterParentId = nameof(PosterLanguage);
+            const string bodyGroupName = "posterBodyGroup";
+            const string bodyParentId = posterParentId + "." + bodyGroupName;
+
+            var enableItem = Take(nameof(PosterLanguageOptions.EnablePosterLanguageGuard));
+            var recognitionModeItem = Take(nameof(PosterLanguageOptions.RecognitionMode));
+
+            var localItems = TakeMany(
+                nameof(PosterLanguageOptions.SidecarBaseUrl),
+                nameof(PosterLanguageOptions.OcrTimeoutSeconds),
+                nameof(PosterLanguageOptions.MaxConcurrentRequests));
+            var vlmItems = TakeMany(
+                nameof(PosterLanguageOptions.VlmProvider),
+                nameof(PosterLanguageOptions.OllamaBaseUrl),
+                nameof(PosterLanguageOptions.OllamaModel),
+                nameof(PosterLanguageOptions.OpenAiBaseUrl),
+                nameof(PosterLanguageOptions.OpenAiModel),
+                nameof(PosterLanguageOptions.OpenAiApiKey),
+                nameof(PosterLanguageOptions.VlmTimeoutSeconds),
+                nameof(PosterLanguageOptions.VlmPrompt));
+
+            var basicItems = new List<EditorBase>();
+            if (recognitionModeItem != null) basicItems.Add(recognitionModeItem);
+            basicItems.AddRange(TakeMany(
+                nameof(PosterLanguageOptions.ImageTypes),
+                nameof(PosterLanguageOptions.PriorityOrder),
+                nameof(PosterLanguageOptions.MaxCandidatesToCheck),
+                nameof(PosterLanguageOptions.AllowUnknownCandidate),
+                nameof(PosterLanguageOptions.LowConfidenceAction),
+                nameof(PosterLanguageOptions.TextConfidence),
+                nameof(PosterLanguageOptions.DecisionConfidence),
+                nameof(PosterLanguageOptions.ArtFontConfidence)));
+            basicItems.AddRange(lookup.Values);
+            lookup.Clear();
+
+            var basicGroup = new EditorGroup("基础设置", basicItems.ToArray(), "posterBasicGroup", bodyParentId, null);
+
+            var localGroup = localItems.Count > 0
+                ? new EditorGroup("本地 OCR 服务", localItems.ToArray(), "posterLocalOcrGroup", bodyParentId, null) {
+                    Description = "本地 RapidOCR 服务：从图片中读出文字并判断语言/简繁（POST /v1/classify）。"
+                }
+                : null;
+
+            var vlmGroup = vlmItems.Count > 0
+                ? new EditorGroup("大模型识别", vlmItems.ToArray(), "posterVlmGroup", bodyParentId, null) {
+                    Description = "用视觉大模型识别图片文字：本地 OCR 看不清时用来复核，选择“仅大模型”模式时直接用它识别。"
+                }
+                : null;
+
+            var bodyItems = new List<EditorBase> { basicGroup };
+            if (localGroup != null) bodyItems.Add(localGroup);
+            if (vlmGroup != null) bodyItems.Add(vlmGroup);
+
+            var bodyGroup = new EditorGroup(string.Empty, bodyItems.ToArray(), bodyGroupName, posterParentId, null);
+
+            var posterItems = new List<EditorBase>();
+            if (enableItem != null) posterItems.Add(enableItem);
+            posterItems.Add(bodyGroup);
+            posterGroup.EditorItems = posterItems.ToArray();
+
+            var conditions = (root.PropertyConditions ?? Array.Empty<PropertyCondition>()).ToList();
+            if (enableItem != null) {
+                conditions.Add(new PropertyCondition {
+                    AffectedPropertyId = bodyGroup.Id,
+                    ConditionType = PropertyConditionType.Visible,
+                    TargetPropertyId = enableItem.Id,
+                    SimpleCondition = SimpleCondition.IsTrue
+                });
+            }
+
+            if (recognitionModeItem != null) {
+                if (localGroup != null) {
+                    conditions.Add(new PropertyCondition {
+                        AffectedPropertyId = localGroup.Id,
+                        ConditionType = PropertyConditionType.Visible,
+                        TargetPropertyId = recognitionModeItem.Id,
+                        ValueCondition = ValueCondition.IsNotEqual,
+                        Value = nameof(PosterLanguageOptions.RecognitionModeOption.VlmOnly)
+                    });
+                }
+
+                if (vlmGroup != null) {
+                    conditions.Add(new PropertyCondition {
+                        AffectedPropertyId = vlmGroup.Id,
+                        ConditionType = PropertyConditionType.Visible,
+                        TargetPropertyId = recognitionModeItem.Id,
+                        ValueCondition = ValueCondition.IsNotEqual,
+                        Value = nameof(PosterLanguageOptions.RecognitionModeOption.LocalOnly)
+                    });
+                }
+            }
+
+            root.PropertyConditions = conditions.ToArray();
         }
 
         private static GenericListItem CreateScraperEntry(string name, string description, string commandId = null) {

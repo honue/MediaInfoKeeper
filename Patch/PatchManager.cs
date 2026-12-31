@@ -298,6 +298,20 @@ namespace MediaInfoKeeper.Patch {
             });
 
             registrations.Add(new PatchRegistration {
+                Name = "PosterLanguageGuard",
+                Initialize = options =>
+                    PosterLanguageGuard.Initialize(logger, options.MetaData.PosterLanguage.EnablePosterLanguageGuard),
+                Configure = options =>
+                    PosterLanguageGuard.Configure(IsPluginEnabled(options) &&
+                                                  options.MetaData.PosterLanguage.EnablePosterLanguageGuard),
+                IsEnabled = options =>
+                    IsPluginEnabled(options) && options.MetaData.PosterLanguage.EnablePosterLanguageGuard,
+                IsReady = () => PosterLanguageGuard.IsReady,
+                IsWaiting = () => PosterLanguageGuard.IsWaiting,
+                Notes = () => PosterLanguageGuard.StatusNote
+            });
+
+            registrations.Add(new PatchRegistration {
                 Name = "UnlockIntroSkip",
                 Initialize = options => {
                     IntroUnlock.Initialize(logger, true);
@@ -638,6 +652,7 @@ namespace MediaInfoKeeper.Patch {
             safe.Enhance ??= new EnhanceOptions();
             safe.Library ??= new LibrarySettings();
             safe.MetaData ??= new MetaDataOptions();
+            safe.MetaData.PosterLanguage ??= new PosterLanguageOptions();
 #if DEBUG
             safe.Debug ??= new DebugOptions();
 #endif

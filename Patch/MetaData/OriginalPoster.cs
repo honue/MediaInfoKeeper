@@ -22,6 +22,12 @@ namespace MediaInfoKeeper.Patch {
     public static class OriginalPoster {
         private static readonly object InitLock = new();
 
+        /// <summary>
+        ///     为 true 时本次 GetAvailableRemoteImages 调用保持原始语言查询（不替换 PreferredImageLanguage、不做语言过滤）。
+        ///     供 PosterLanguageGuard 拉取全量语言候选池时使用。
+        /// </summary>
+        internal static readonly AsyncLocal<bool> BypassOriginalLanguage = new();
+
         private static Harmony harmony;
         private static ILogger logger;
         private static bool isEnabled;
@@ -189,6 +195,7 @@ namespace MediaInfoKeeper.Patch {
         [HarmonyPrefix]
         private static void GetAvailableRemoteImagesPrefix(BaseItem item, ref LibraryOptions libraryOptions,
             ref RemoteImageQuery query, CancellationToken cancellationToken) {
+            if (BypassOriginalLanguage.Value) return;
             if (!isEnabled || item == null || libraryOptions == null || query == null) return;
 
             var originalLanguage = GetOriginalLanguage(item, cancellationToken);
@@ -210,6 +217,21 @@ namespace MediaInfoKeeper.Patch {
             if (mediaType == null) return null;
 
             return GetMovieDbOriginalLanguage(mediaType, tmdbId, cancellationToken);
+        }
+
+        /// <summary>
+        ///     供海报简繁检测获取媒体原语言（TMDb original_language），解析失败返回 null。
+        /// </summary>
+        internal static string TryGetOriginalLanguage(BaseItem item, CancellationToken cancellationToken) {
+            if (item == null) return null;
+
+            try {
+                return GetOriginalLanguage(item, cancellationToken);
+            }
+            catch (Exception ex) {
+                logger?.Debug("OriginalPoster original language lookup failed: {0}", ex.Message);
+                return null;
+            }
         }
 
         private static BaseItem GetTmdbLookupItem(BaseItem item) {

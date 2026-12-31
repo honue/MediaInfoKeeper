@@ -1,0 +1,24 @@
+services:
+  poster-ocr:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${OCR_PORT:-18765}:18765"
+    environment:
+      OCR_THREADS: ${OCR_THREADS:-2}
+      OCR_CACHE_ENTRIES: ${OCR_CACHE_ENTRIES:-4096}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18765/healthz', timeout=2).close()"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
